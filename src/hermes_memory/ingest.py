@@ -388,7 +388,9 @@ class Ingestor:
     # -- deletion -----------------------------------------------------------
 
     async def _prune_deleted(self, conn, codebase: str, gone: List[str]) -> None:
-        from .store import age_str, cypher_call, savepoint_name
+        from .age_cypher import cypher_statement, cypher_value
+        from .store import savepoint_name
+        from .write_outcome import note_graph_write_failed
         for idx, fp in enumerate(gone):
             try:
                 await conn.execute(
@@ -413,8 +415,12 @@ class Ingestor:
                     """,
                     AGENT_IDENTITY, fp, codebase,
                 )
-                cy = (f"MATCH (f:File) WHERE f.path = {age_str(fp)} "
-                      f"DETACH DELETE f RETURN 1")
+                params: Dict[str, Any] = {}
+                cy = (
+                    f"MATCH (f:File) WHERE f.path = {cypher_value(params, fp)} "
+                    f"DETACH DELETE f RETURN 1"
+                )
+                sql, args = cypher_statement(self._graph(), cy, "ok agtype", params)
                 # DETACH DELETE wrapped in SAVEPOINT so AGE failure never poisons outer txn
                 sp = savepoint_name("prune_del", idx)
                 try:
@@ -422,19 +428,18 @@ class Ingestor:
                 except Exception:
                     # If SAVEPOINT unavailable (no txn), fallback to direct execute
                     try:
-                        await conn.execute(
-                            f"SELECT * FROM {cypher_call(self._graph(), cy)} AS (ok agtype)")
-                    except Exception:
+                        await conn.execute(sql, *args)
+                    except Exception as exc:
                         self.stats.errors += 1
+                        note_graph_write_failed(exc)
                         logger.warning("prune cypher failed for %s", fp, exc_info=True)
                     else:
                         logger.info("pruned deleted file %s", fp)
                     continue
                 try:
-                    await conn.execute(
-                        f"SELECT * FROM {cypher_call(self._graph(), cy)} AS (ok agtype)")
+                    await conn.execute(sql, *args)
                     await conn.execute(f"RELEASE SAVEPOINT {sp}")
-                except Exception:
+                except Exception as exc:
                     try:
                         await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
                     except Exception:
@@ -444,6 +449,7 @@ class Ingestor:
                     except Exception:
                         pass
                     self.stats.errors += 1
+                    note_graph_write_failed(exc)
                     logger.warning("prune cypher failed for %s", fp, exc_info=True)
                 else:
                     logger.info("pruned deleted file %s", fp)
@@ -635,7 +641,9 @@ class Ingestor:
         """SAVEPOINT-guarded, batched (>=50/txn when large) vertex MERGEs."""
         results: List[Optional[str]] = []
         graph = self._graph()
-        from .store import age_props, age_str, check_label, cypher_call, savepoint_name
+        from .age_cypher import cypher_statement, vertex_merge_body
+        from .store import savepoint_name
+        from .write_outcome import note_graph_write_failed
         items = list(items)
         for start in range(0, len(items), 50):
             batch = items[start:start + 50]
@@ -648,20 +656,16 @@ class Ingestor:
                             key_prop = "path" if "path" in props else "name"
                             non_key = {k: v for k, v in props.items() if k != key_prop}
                             # AGE 1.6 has no ON CREATE/ON MATCH SET; MERGE on the
-                            # minimal key, then plain SET for mutable properties.
-                            sets = age_props(non_key)
-                            cy = (
-                                f"MERGE (v:{check_label(label)} "
-                                f"{{{key_prop}: {age_str(props[key_prop])}}})\n"
-                                + (f"SET v += {sets}\n" if sets != "{}" else "")
-                                + "RETURN id(v)"
+                            # minimal key, then SET v += for mutable properties.
+                            body, params = vertex_merge_body(
+                                label, key_prop, props[key_prop], non_key, mode="plus",
                             )
-                            row = await conn.fetchrow(
-                                f"SELECT * FROM {cypher_call(graph, cy)} AS (id agtype)")
+                            sql, args = cypher_statement(graph, body, "id agtype", params)
+                            row = await conn.fetchrow(sql, *args)
                             raw = str(row["id"]).strip('"') if row else None
                             results.append(str(int(raw)) if raw else None)
                             await conn.execute(f"RELEASE SAVEPOINT {sp}")
-                        except Exception:
+                        except Exception as exc:
                             try:
                                 await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
                             except Exception:
@@ -672,18 +676,22 @@ class Ingestor:
                                 pass
                             results.append(None)
                             self.stats.errors += 1
+                            note_graph_write_failed(exc)
                             logger.warning("vertex MERGE failed %s", props, exc_info=True)
-            except Exception:
+            except Exception as exc:
                 expected = start + len(batch)
                 while len(results) < expected:
                     results.append(None)
+                    note_graph_write_failed(exc)
                 self.stats.errors += 1
         return results
 
     async def _merge_edges(self, conn, edges, edge_props=None) -> int:
         done = 0
         graph = self._graph()
-        from .store import age_props, check_label, cypher_call, savepoint_name
+        from .age_cypher import cypher_statement, edge_merge_body
+        from .store import savepoint_name
+        from .write_outcome import note_graph_write_failed
         edges = list(edges)
         for start in range(0, len(edges), 50):
             batch = edges[start:start + 50]
@@ -694,18 +702,13 @@ class Ingestor:
                         await conn.execute(f"SAVEPOINT {sp}")
                         try:
                             props = (edge_props or {}).get((label, src, dst), {})
-                            props_str = f" SET e += {age_props(props)}" if props else ""
-                            cy = (
-                                f"MATCH (a), (b) WHERE id(a) = {int(src)} "
-                                f"AND id(b) = {int(dst)} "
-                                f"MERGE (a)-[e:{check_label(label)}]->(b){props_str} RETURN id(e)"
-                            )
-                            row = await conn.fetchrow(
-                                f"SELECT * FROM {cypher_call(graph, cy)} AS (id agtype)")
+                            body, params = edge_merge_body(label, src, dst, props)
+                            sql, args = cypher_statement(graph, body, "id agtype", params)
+                            row = await conn.fetchrow(sql, *args)
                             if row:
                                 done += 1
                             await conn.execute(f"RELEASE SAVEPOINT {sp}")
-                        except Exception:
+                        except Exception as exc:
                             try:
                                 await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
                             except Exception:
@@ -715,8 +718,10 @@ class Ingestor:
                             except Exception:
                                 pass
                             self.stats.errors += 1
-            except Exception:
+                            note_graph_write_failed(exc)
+            except Exception as exc:
                 self.stats.errors += 1
+                note_graph_write_failed(exc)
         return done
 
     async def _bridge(self, conn, chunk_id: str, vertex_id: int,
