@@ -54,7 +54,8 @@ Each new job's `timeout-minutes` is 30. That is a ceiling, not a duration. Local
 | Step | Local seconds |
 |---|---|
 | `docker build -f docker/Dockerfile` (base image pull included) | 12.1 |
-| `python scripts/ci_wheel_install.py` (`wheel_install_seconds`) | 18.0 |
+| `python scripts/ci_wheel_install.py` (`wheel_install_seconds`, dirty tree) | 18.0 |
+| same script with `CI=true` on commit `ec16a17` (`dirty=False`) | 16.0 |
 | schema container start, from-zero, and upgrade-rollback together | 4.6 |
 | from-zero script (`schema_from_zero_seconds`) | 0.6 |
 | upgrade-rollback script (`schema_upgrade_rollback_seconds`) | 1.3 |
@@ -67,7 +68,7 @@ GitHub-hosted minutes were not measured. This workflow runs those jobs on pull r
 
 Local, on this machine, after the scripts existed:
 
-- Wheel script exited 0. It printed `PASS wheel install 1.0.1`, wrote `dist/hermes_memory-1.0.1-py3-none-any.whl`, and printed `wheel_install_seconds=18.0`. The tree was dirty, so it also printed `dirty=True`. `CI` was unset, so that did not fail the run. A clean checkout with `CI=true` is what Actions runs.
+- Wheel script exited 0. It printed `PASS wheel install 1.0.1`, wrote `dist/hermes_memory-1.0.1-py3-none-any.whl`, and printed `wheel_install_seconds=18.0`. That run was a dirty tree (`dirty=True`) with `CI` unset. After commit `ec16a17`, `CI=true python scripts/ci_wheel_install.py` exited 0, printed `dirty=False` and `sha=ec16a173ca4b`, and `wheel_install_seconds=16.0`.
 - Schema rehearsals exited 0 against `hermes-memory-postgres:ci` on `127.0.0.1:5432`. From-zero printed `history=22` and `second_apply_added=0`. Upgrade from tag `v1.0.1` printed `added=['none']`, `dropped=['none']`, `changed=['none']`, `newly_applied=['none']`, `restored=22`, `current_head_missing=['none']`, `re-upgrade history=22`. The tag and this tree have the same migration bytes, so the upgrade applied nothing new. That is the result the script measured, not a skipped check. `pg_dump` / `pg_restore` inside the container succeeded.
 - `python scripts/release_gate.py` exited 0 in 30.1 seconds. Every static step printed PASS, including pytest, ruff, mypy, the offline wheel, and provider registration. `--live` was not passed.
 - Unit tests `tests/test_ci_schema_rehearsal.py` and `tests/test_ci_wheel_install.py`: 10 passed. Ruff passed on the new scripts and those tests.
@@ -79,6 +80,5 @@ Not run, so not claimed:
 - `act`, or any GitHub Actions run.
 - `actions/upload-artifact`, `actions/download-artifact`, and `softprops/action-gh-release` attaching the wheel.
 - The fetch of `v1.0.1` from `github.com`.
-- A wheel build with `CI=true` on a clean tree (see the dirty note above).
 - The health workflow's issue step (the health check did not fail).
 - Branch protection. That remains a GitHub setting.
