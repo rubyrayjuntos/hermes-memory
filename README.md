@@ -148,7 +148,22 @@ pip install "git+https://github.com/rubyrayjuntos/hermes-memory@v1.0.0" && herme
 This installs from Git. The wheel is built from the tag and bundles the install and migration
 assets, so you don't need to clone the repo. No package is published to PyPI.
 
-The installer automatically:
+### Front door
+
+`hermes-librarian-install --wheel <path>` and `hermes-librarian-uninstall` are
+the user-facing pair. The install creates `~/.hermes/hermes-memory/venv` and
+installs that wheel there, including the dependencies the wheel declares.
+`fastembed` has no apt package, so this command does not use apt and does not
+pass `--break-system-packages`.
+
+It explains each choice before copying the setup skill, before adding that
+skill's folder to `skills.external_dirs`, before setting `memory.provider` to
+`hybrid-age`, and before recording a database. It does not connect to
+Postgres. Ports 5450 and 5452 are refused. A database is recorded only when
+you name the host, port, database, and user yourself.
+
+`hermes-memory-install` remains the operator installer. It still provisions
+the database on port 5452. That command automatically:
 - Probes Docker and confirms the daemon is healthy.
 - Warms the in-process 768-d embedder (downloads the ONNX model on first run, ~100 MB).
 - Provisions the local container on `127.0.0.1:5452` and applies migrations.

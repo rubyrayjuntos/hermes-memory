@@ -6,6 +6,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `hermes-librarian-install` and `hermes-librarian-uninstall`. The install puts the wheel in a dedicated virtual environment and installs the dependencies the wheel declares, including `fastembed` (there is no apt package, and the command does not pass `--break-system-packages`). Each option is explained with the good and bad of yes and of no. The setup `SKILL.md` can be copied into Hermes and wired through `skills.external_dirs`. Ports 5450 and 5452 are refused, and a database is recorded only when the user names it. The command does not connect. `hermes-memory-install` is unchanged and still owns the operator database on port 5452.
+
 ## [1.0.1] - 2026-11-28
 
 ### Fixed

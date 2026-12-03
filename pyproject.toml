@@ -50,6 +50,8 @@ hermes-memory-install = "hermes_memory.install_cli:main"
 hermes-memory-upgrade = "hermes_memory.upgrade_cli:main"
 hermes-memory-migrate = "hermes_memory.migrate_cli:main"
 hermes-memory-uninstall = "hermes_memory.uninstall_cli:main"
+hermes-librarian-install = "hermes_memory.librarian_install:main_install"
+hermes-librarian-uninstall = "hermes_memory.librarian_install:main_uninstall"
 hermes-memory-api = "hermes_memory.graph_api:main"
 hermes-memory-backfill-about = "hermes_memory.backfill:main"
 hermes-memory-backfill = "hermes_memory.backfill:deprecated_main"
@@ -104,4 +106,5 @@ files = [
     "src/hermes_memory/store.py",
     "src/hermes_memory/provider.py",
     "src/hermes_memory/graph_runtime.py",
+    "src/hermes_memory/librarian_install.py",
 ]
