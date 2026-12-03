@@ -1,6 +1,6 @@
 # Typed fact extraction and answer-time aggregation — design
 
-**Status:** draft v0.1, 2026-12-03. Design only. No schema and no code in this change. Not approved.
+**Status:** draft v0.2, 2026-12-03. Design only. No schema and no code in this change. Not approved. v0.2 fixes two review findings: nullable unique keys, and independent state quantities sharing one functional key.
 
 **Builds on:** [Memory lifecycle and graph layer](2026-11-14-graph-layer-design.md) v0.5.1 (approved 2026-11-14; phases 0–2 on `main`, retrieval still defaults to `vector`) and [hermes-memory-dev-spec.md](../../hermes-memory-dev-spec.md) Specs 1, 2, 7, and 8. Spec 7 is session task-splitting for `work_item`. Spec 8 is tiered injection. Neither extracts quantities.
 
@@ -53,7 +53,7 @@ Two kinds. The extractor must pick one and abstain when it cannot.
 | Kind | Example | Identity | Who wins |
 |---|---|---|---|
 | `event` | "rode Space Mountain three times", "$15 on coffee", "70 hours" | one row per mention that is a distinct event | rows add; a retract drops rows from that span |
-| `state` | "my budget is $400", later "my budget is $500" | functional claim on `(owner, subject, verb)` | the event-time timeline; latest open interval is current |
+| `state` | "my budget is $400", later "my budget is $500" | functional claim on `(owner, subject_id, verb, attribute)` | the event-time timeline for that attribute; latest open interval is current. A different attribute (salary vs budget) is a different key |
 
 Fields on an event row, all nullable except identity and kind:
 
@@ -73,10 +73,22 @@ Fields on an event row, all nullable except identity and kind:
 
 **State quantities extend `claims`.** Add nullable `amount`, `unit`, `currency` on `claims`. The object stays a literal in `object_canon` (v0.5.1 §4.2). New functional verbs, added only by migration, with phrases in `verb`:
 
-- `amount_is` — functional. "my budget is $500" supersedes "my budget is $400" by the existing timeline rebuild.
-- `count_is` — functional, for a stock ("I have 3 bikes"), which is a latest-value question, not a sum.
+- `amount_is` — functional. "my budget is $500" supersedes "my budget is $400", and does not supersede "my salary is $5000".
+- `count_is` — functional, for a stock ("I have 3 bikes"), which is a latest-value question, not a sum. "3 bikes" does not supersede "2 cars".
 
-The current-key expression does not include `amount`. The timeline already allows one current object per functional key. The amount is a typed copy of that literal so SQL does not parse `object_canon`. A migration backfill parses existing `object_canon` values that match the same rules; anything that does not match stays a bare literal.
+`store_claims.timeline_key` (`src/hermes_memory/store_claims.py`) drops the object for every functional verb:
+
+```python
+TimelineKey(owner, subject_id, verb, None if verb_rec["functional"] else object_key)
+```
+
+A single `amount_is` on the `self` entity is therefore one timeline. The second state quantity closes the first interval. The measured attribute has to be inside the key `timeline_key` already keeps.
+
+**Attribute in the key.** The subject of a state quantity is an entity for the attribute, not `self`. "my budget is $400" is subject `budget`, verb `amount_is`, object literal `400`. "my salary is $5000" is subject `salary`, same verb, object literal `5000`. Those are two `subject_id`s, so two functional keys, and both stay current. The same rule applies to `count_is`: the counted noun is the subject ("bikes", "cars"). `self` remains the subject of `lives_in` and the other functional verbs that are not amounts or stocks. `lives_in` is unchanged: NYC then Austin is still one key.
+
+The amount and unit columns are a typed copy of the literal so SQL does not parse `object_canon`. They are not the key. The current-key expression stays `(owner, subject_id, verb, object identity, polarity)` as v0.5.1 wrote it. What changes is which `subject_id` the rules pass in.
+
+If the rules cannot mint an attribute entity, the fallback is a code change in `timeline_key` only for `amount_is` and `count_is`: the fourth component is a non-null `attribute_canon` (`budget`, `salary`, `bikes`) instead of `None`. Every other functional verb still passes `None`. That fallback is a change to the function above and needs the NYC → Austin test to stay one key. The attribute-entity path is the one to implement first, because it does not fork `timeline_key`.
 
 **Event quantities go in a new table `quantity_span`.** It is not a claim and it is not inserted into the current-key index.
 
@@ -95,12 +107,23 @@ quantity_span(
 )
   PRIMARY KEY (owner, id)
   FOREIGN KEY (owner, span_id) REFERENCES conversations(agent_identity, id) ON DELETE CASCADE
-  UNIQUE (owner, span_id, extractor, extractor_version, item_canon,
-          count_value, amount, unit, currency, event_date)
-    WHERE state = 'live'
 ```
 
-The unique key makes a job retry a no-op. Span delete cascades. Owner cannot point at another owner's span, because the foreign key is the same composite the graph-layer spec required for `claim_evidence`.
+The idempotency index includes nullable measure columns (`amount`, `currency`, and often `event_date` and `count_value`). A Postgres `UNIQUE` index treats NULLs as distinct, so a retry of the same span inserts a second live row and a later `SUM` double-counts.
+
+The image is PostgreSQL 17. `docker/Dockerfile` pins `apache/age:release_PG17_1.6.0`. `NULLS NOT DISTINCT` has existed since PostgreSQL 15, so this image has it. The partial unique index is:
+
+```sql
+CREATE UNIQUE INDEX uq_quantity_span_event ON quantity_span (
+    owner, span_id, extractor, extractor_version, item_canon,
+    count_value, amount, unit, currency, event_date)
+  NULLS NOT DISTINCT
+  WHERE state = 'live';
+```
+
+A second insert of the same span with `amount`, `currency`, and `event_date` all NULL hits that index and does not add a row. Do not use a plain `UNIQUE` constraint here. If a future image is older than PostgreSQL 15, replace the index with a non-null `event_identity` column, the SHA-256 of the normalized fields with a fixed token for each NULL, and put that column in the key instead. This repo's image does not need that fallback.
+
+Span delete cascades. Owner cannot point at another owner's span, because the foreign key is the same composite the graph-layer spec required for `claim_evidence`.
 
 Writers run inside the rules publish transaction, after the fence check (`store_jobs.job_fence_check`). A failed statement rolls back the quantity rows with the claim evidence. There is no second commit.
 
@@ -123,7 +146,7 @@ Patterns, high precision, versioned by `RULES_VERSION`:
 
 Anything softer ("a couple", "about seventy", "the expensive one") abstains. Those residuals are the only text a later query-time model is allowed to see, and only when a question asks for an aggregate the rows do not cover (§3.5).
 
-First-person subjects ("I spent") attach the state-kind claim to the per-owner `self` entity when the sentence is a state ("my budget is"). Event rows do not require an entity. They are about the item and the number.
+A state sentence ("my budget is $400") attaches to the attribute entity from §3.2, not to `self`. Event rows do not require an entity. They are about the item and the number.
 
 Assistant turns do not produce live event rows. That matches "only `speaker='user'` evidence can ground a claim." A later spec can add unconfirmed assistant quantities. This one does not.
 
@@ -138,7 +161,7 @@ A deterministic router runs in prefetch before the packer. It is a keyword class
 | `count` | how many, number of, how often | `COUNT` or `SUM(count_value)` over live event rows for the item |
 | `sum` | total, how much, how long, in all | `SUM(amount)` or `SUM` of a duration normalized to one unit |
 | `date_diff` | how many days between, how long after | two `event_date`s, or a state `valid_from` pair, difference in days |
-| `latest` | now, currently, latest, these days | current functional claim (`valid_to IS NULL`) for that verb |
+| `latest` | now, currently, latest, these days | current functional claim (`valid_to IS NULL`) for that attribute's subject and verb |
 | `lookup` | anything else | today's vector path, no aggregate |
 
 The SQL is owner-scoped, parameterized, and limited to live rows. It does not scan another owner. Item match is normalized equality plus `pg_trgm` only when the question's item and the stored `item_canon` share a token. A miss returns an empty aggregate, which the renderer reports as "no stored quantity", and the vector excerpts still attach so the model can abstain in prose. The renderer does not invent a zero.
@@ -174,14 +197,15 @@ Pure tests, no database:
 
 - "rode Space Mountain three times" → one event, `count_value = 3`, item canon `space mountain`.
 - "$15" and "$15" in two sentences with different items → two rows.
-- "my budget is $400" then a later span "my budget is $500" → one functional timeline, current amount 500, previous interval closed. This is a store test, beside the existing NYC → Austin → NYC case.
+- "my budget is $400" then a later span "my budget is $500" → one functional timeline for `budget`, current amount 500, previous interval closed. This is a store test, beside the existing NYC → Austin → NYC case.
+- "my budget is $400" and "my salary is $5000", in either order, leave both claims current (`valid_to IS NULL`). Salary does not close budget. Same for `count_is`: "3 bikes" and "2 cars" are both current. `lives_in` NYC then Austin is still one key.
 - A pasted log line `Worker uses 4GB` inside a fence → no `quantity_span` row.
 - "a couple of times" → no row.
 - A secret-shaped token in the matched slice is redacted in `summary` and absent from `slice_hash`'s preimage log (hash the redacted slice).
 
 Database tests (`tests/integration/`, `--migrate` on a `*_eval` or `hermes_test` DSN, the pattern the dev spec already uses):
 
-- Retrying the rules job does not duplicate `quantity_span` (unique key).
+- Retrying the rules job does not duplicate `quantity_span`. The retry case that must fail closed is a row whose `amount`, `currency`, and `event_date` are NULL (a bare count). A second publish of that same span, extractor, and version inserts zero new live rows, and `SUM(count_value)` does not double. This is the `NULLS NOT DISTINCT` test. A unique index without that clause fails it.
 - Deleting the span cascades the rows.
 - Owner B with the same session id and the same sentence is invisible to owner A's `SUM`.
 - `SUM(count_value)` over three event rows is 3, while a claim unique-key collapse of the same literals would have been 1. The test asserts the sum, which is the bug this table exists to prevent.
@@ -204,3 +228,4 @@ Eval, after the retrieval spec's harness exists: on the already-ingested LongMem
 | Version | Created | Modified | Author | Notes |
 |---|---|---|---|---|
 | 0.1 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Design only. Event rows in `quantity_span`, state quantities on `claims`, rules at write time, SQL aggregate in prefetch. Compute-aware: no per-turn model call. |
+| 0.2 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Review: `NULLS NOT DISTINCT` on the event unique index (Postgres 17 image). State quantities key by attribute subject so budget and salary stay current together. Retry test covers NULL measures. |
