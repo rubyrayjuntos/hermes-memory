@@ -5,12 +5,14 @@ This is a **destination**, not a status label and not a roadmap.
 **`v1.0.0` means "stable for a single local operator."** It is not a Production
 claim: the Production-only rows below (fleet deploys, auth on non-loopback
 ports, a human-judged golden set in CI) remain explicitly open after this tag.
-`v1.0.0` closes the MVP/Beta-shaped bar this file already describes for a
-single loopback operator; it does not change what Production requires.
+It is also not a claim that the MVP bar is Met. `OC-MVP-3` and `OC-MVP-4` stay
+Open in the table below; Beta entry still requires every MVP row to be Met.
+The tag does not change what Production requires.
 
-`pyproject.toml` `0.9.0` and README **Alpha, local trust** describe *where we are*.
-This file says what **done** means, on two independent tracks plus one
-**derived** seam (Observability & Control), at two bars.
+The package on this tree is `pyproject.toml` `1.0.1`. The README and the
+package classifier no longer say Alpha. This file says what **done** means,
+on two independent tracks plus one **derived** seam (Observability & Control),
+at two bars.
 
 When a change lands, name the row it closes (or say it is out of scope). Do not
 treat a trail of verified incident-fixes as arrival. A Met flip also needs
@@ -24,8 +26,8 @@ commit**, with its required evidence recorded here. User-facing rows require
 level-6 human-observed evidence and an artifact. Production-only rows may remain
 open; Beta is not a Production claim. A Beta cut uses a versioned GitHub Release
 whose tag, `pyproject.toml` version, and changelog entry agree, and whose install
-instructions pin that tag. The README and package classifier remain Alpha until
-this bar is met.
+instructions pin that tag. Removing the Alpha classifier does not meet this bar
+by itself.
 
 **Supersedes** the 2026-09-01 “v0.2 production-ready plugin” wording in
 `docs/plans/board.md` and `docs/plans/sprint-v02.md`. Those files are sprint
