@@ -23,6 +23,12 @@ All database and API bindings are **loopback only** (`127.0.0.1`).
 Production-scale criteria (fleet deploys, auth on non-loopback ports, a human-judged golden set
 in CI) are tracked separately in [`RELEASE_CRITERIA.md`](RELEASE_CRITERIA.md).
 
+## Roadmap
+
+The plugin stays installable on `main` while new work lands in sprints, each ending in a release. New modules ship turned off until their own benchmark says otherwise. The ordered track, what each release gives you, and how the pieces stay behind flags is [`ROADMAP.md`](ROADMAP.md).
+
+To pitch in, read the sprint table and take an item that is not blocked. Open a pull request; the maintainer merges. Milestones, one per sprint, and the labels `good-first-issue` and `help-wanted` are the recommended way to mark that work. They are not created yet.
+
 > *A librarian doesn't just store books — she knows where everything is, retrieves the right volume at the right moment, and quietly discards what's stale.*
 
 Package: `hermes-memory` · Product: **The Hermes Librarian** · License: MIT
