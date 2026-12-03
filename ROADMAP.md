@@ -39,79 +39,115 @@ MEM-8, as Ray stated it: 49 multi-session misses in the tiered-off/on union; ret
 
 ## Dates
 
-These dates are a calendar laid on the LOE estimates. They are not a measurement of velocity. Ray can change any assumption below and the dates move with it.
+These dates are a calendar on the assumptions below. They are not a measurement. Ray can change an assumption and the dates move with it.
 
-- Sprint 1 starts Monday 7 December 2026. That is the first working day after the LongMemEval ingest ETA of about Friday 4 December 2026. The 500-question run itself is still `not run` to completion.
-- One agent-day is one working day. Sprints run one at a time, one agent, no overlap.
-- Each sprint's build length is the **top** of the LOE range for every item in that sprint, added together. Sprint 1 also adds the top of each CI gap that is not already inside those items: required checks 1, clean-venv wheel 1, fresh-migrate image 2, upgrade/rollback job 3, wheel upload 1. The fixture smoke is inside item 2's 5 days. The live model smoke is not in these totals.
-- Review: **1 working day per pull request**, after the build for that PR, before the next PR starts. Ray merges every PR. Sprint 1 assumes 4 PRs (manifest, harness, isolation + CONTRIBUTING, CI bundle). Sprints 2–8 assume 1 PR each. Sprint 9 assumes 6 (five models and the curator). Sprint 10 assumes 2 (v1.9.0 and v1.9.1).
+- The LongMemEval-S 500 wrap-up (re-runs of the gated questions, full-context 50, judging, the report) finishes before Sprint 0. Ingest ETA was about Friday 4 December 2026. That wrap-up is **not** inside the sprint lengths. Finished accuracy is `not run`. If the report is not in the repo on the morning of Monday 7 December 2026, Sprint 0 starts the next working day after it lands, and every later date shifts by the same number of working days.
+- Sprint 0 starts Monday 7 December 2026 under that assumption.
+- This is AI-agent coding. Time goes into a short implementation spec first, then the build. **Per item: 1 spec day + 2 build days**, the top of "about 0.5–1 day of spec plus 1–2 days of build". One item is one PR.
+- What agents do not speed up: Ray's review, CI, and benchmark wall-clock. Review is the **next working day** after the PR is pushed (not the same day). CI for lint, property, and integration is hours and is assumed to fit in that review day. An answer-only re-run on the already-ingested eval database is fast and cheap and fits in the 2 build days. A fresh ingest does not. Ingest is DB-write bound. No sprint budget below includes a fresh ingest. The ~600 s/question figure still has no source file.
 - Plus **1 release-buffer day** at the end of each sprint.
-- Skip Saturday, Sunday, 24 December 2026, 25 December 2026, 31 December 2026, and 1 January 2027. No other holidays are skipped.
-- Of item 12's 12-day top, **8 days are assumed for v1.9.0** (throughput, poisoning, retention, re-embed) and **4 days for the 10M test**. That split is not in the original LOE. It is only so the two tags have dates.
+- Skip Saturday, Sunday, 24 December 2026, 25 December 2026, 31 December 2026, and 1 January 2027.
+- Sprints run one at a time. Items inside a sprint are sequential.
+- Sprint 0 is five items (21 working days): installer, free CI, #118 plus the #127 nits, the docs pass, the visualizer-page decision. Required checks on `main` are Ray's GitHub setting and are not in those 21 days.
+- Later optional sprints that are one item are 5 working days (3 + 1 review + 1 buffer). Sprint 10 is six items (25 days). Sprint 11's v1.10.0 is four items (17 days). The v1.10.1 row is 5 days of agent time for the harness only.
 
 **The date is fixed and the scope moves.** A sprint tags on its target date. Any item that is not green rides the next release, behind its flag, default off. The tag is not held for it.
 
-Sprint 7, 8, 9, and 10 are optional. If one is skipped, later sprints start the next working day after the previous sprint's target, and their target dates move earlier by that sprint's working-day length (build + review + buffer).
+| Sprint | Version | Start | Target | Must be green to tag |
+|---|---|---|---|---|
+| 0 | v1.0.2 patch | Mon 7 Dec 2026 | Fri 8 Jan 2027 | Install and uninstall from the wheel in a clean venv. CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Fresh AGE+pgvector database migrates from zero. Upgrade from the v1.0.1 tag and rollback to it, via `scripts/release_gate.py` in Actions. The visualizer page either loads or is behind a flag marked experimental. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
+| 1 | v1.1.0 minor | Mon 11 Jan 2027 | Wed 27 Jan 2027 | CI green. Manifest installs one fixture module and rolls it back with conversations unchanged. Owner-isolation test green. Harness refuses port 5450 and 5452. |
+| 2 | v1.2.0 minor | Thu 28 Jan 2027 | Wed 3 Feb 2027 | CI green. Visualizer shows which manifest modules are on, or the page stays behind the Sprint 0 experimental flag and this tag does not claim it. |
+| 3 | v1.2.1 patch | Thu 4 Feb 2027 | Wed 10 Feb 2027 | CI green. Defaults from v1.1.0 unchanged. Baseline sweep JSON under `docs/evals/`. |
+| 4 | v1.3.0 minor | Thu 11 Feb 2027 | Wed 17 Feb 2027 | CI green. Quantity flag off unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
+| 5 | v1.4.0 minor | Thu 18 Feb 2027 | Wed 24 Feb 2027 | CI green. `lexical_arm` default false. Owner-scoped lexical test green if the flag ships; otherwise it rides forward. |
+| 6 | v1.5.0 minor | Thu 25 Feb 2027 | Wed 3 Mar 2027 | CI green. Lookup accuracy does not drop vs the unrouted baseline. Router flag off if that file is missing. |
+| 7 | v1.6.0 minor | Thu 4 Mar 2027 | Wed 10 Mar 2027 | CI green. `vector_k` still 12 and the injection cap still 1080. |
+| 8 optional | v1.7.0 minor | Thu 11 Mar 2027 | Wed 17 Mar 2027 | Skip the tag if the item is still Maybe. If tagged: CI green, and the pass is not on the default prefetch. |
+| 9 optional | v1.8.0 minor | Thu 18 Mar 2027 | Wed 24 Mar 2027 | CI green. `doc_tools` default off. Fixture test green, or the module rides forward. |
+| 10 optional | v1.9.0 then patches | Thu 25 Mar 2027 | Wed 28 Apr 2027 | Each patch tags only with its own `docs/evals/` JSON. No JSON, no claim. GPU numbers stay `not run` if the T1000 has not been run. |
+| 11 optional | v1.10.0 | Thu 29 Apr 2027 | Fri 21 May 2027 | CI green. Owner-isolation still green. Poisoning test green, or that guard rides forward. 10M is not required. |
+| 11 optional | v1.10.1 | Mon 24 May 2027 | Fri 28 May 2027 | The 10M report exists, or this tag is not cut. The date is the harness, not a finished ingest. |
 
-| Sprint | Version | Start | Target | Working days | Must be green to tag |
-|---|---|---|---|---|---|
-| 1 | v1.1.0 minor | Mon 7 Dec 2026 | Tue 19 Jan 2027 | 28 | CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Owner-isolation test green. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
-| 2 | v1.1.1 patch | Wed 20 Jan 2027 | Wed 27 Jan 2027 | 6 | Those three CI jobs still green. Defaults from v1.1.0 unchanged. Baseline sweep arm JSON committed under `docs/evals/`. |
-| 3 | v1.2.0 minor | Thu 28 Jan 2027 | Mon 8 Feb 2027 | 8 | CI green. Quantity flag **off** unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
-| 4 | v1.3.0 minor | Tue 9 Feb 2027 | Tue 16 Feb 2027 | 6 | CI green. `lexical_arm` default false. Owner-scoped lexical test green if the flag ships; if the arm is not ready it rides to the next tag. |
-| 5 | v1.4.0 minor | Wed 17 Feb 2027 | Mon 22 Feb 2027 | 4 | CI green. Lookup accuracy does not drop vs the unrouted baseline JSON. Router flag off if that file is missing. |
-| 6 | v1.5.0 minor | Tue 23 Feb 2027 | Mon 1 Mar 2027 | 5 | CI green. `vector_k` still 12 and the injection cap still 1080. Adaptive arm either has a JSON or rides forward. |
-| 7 optional | v1.6.0 minor | Tue 2 Mar 2027 | Wed 10 Mar 2027 | 7 | Skip the tag if the item is still Maybe. If tagged: CI green, and the pass is not on the default prefetch. |
-| 8 optional | v1.7.0 minor | Thu 11 Mar 2027 | Wed 24 Mar 2027 | 10 | CI green. `doc_tools` default off. Fixture test green, or the module rides forward. |
-| 9 optional | v1.8.0 then v1.8.x | Thu 25 Mar 2027 | Fri 23 Apr 2027 | 22 | Each patch tags only with its own `docs/evals/` JSON. No JSON, no claim for that model. Curator is the last patch in the window. |
-| 10 optional | v1.9.0 | Mon 26 Apr 2027 | Thu 6 May 2027 | 9 of 15 | CI green. Owner-isolation test still green. Poisoning test green, or that guard rides to v1.9.1. 10M is not required. |
-| 10 optional | v1.9.1 | Fri 7 May 2027 | Fri 14 May 2027 | 6 of 15 | The 10M report exists, or this tag is not cut. |
+Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the following working day, earlier by that sprint's working days (5, 5, 25, and 22).
 
-If optional sprints are skipped, later targets move earlier by the working days in the table above (7, 10, 22, and 15).
-
-| If you skip | Next sprint starts | That sprint's new target | Core track (through v1.5.0) |
-|---|---|---|---|
-| Nothing | as in the table | as in the table | Mon 1 Mar 2027 |
-| Sprint 7 only | Sprint 8 on Tue 2 Mar 2027 | v1.7.0 on Mon 15 Mar 2027 | unchanged, Mon 1 Mar 2027 |
-| Sprints 7 and 8 | Sprint 9 on Tue 2 Mar 2027 | v1.8.0 window ends Wed 31 Mar 2027 | unchanged |
-| Sprints 7–9 | Sprint 10 on Tue 2 Mar 2027 | v1.9.1 on Mon 22 Mar 2027 | unchanged |
-| Sprints 7–10 | — | Core track ends at v1.5.0 on Mon 1 Mar 2027 | Mon 1 Mar 2027 |
-
-Skipping a sprint does not move sprints that already finished. Dates above assume the skip is decided before that sprint's start.
+| If you skip | Core track through v1.6.0 | Last optional target |
+|---|---|---|
+| Nothing | Wed 10 Mar 2027 | v1.10.1 on Fri 28 May 2027 |
+| Sprint 8 only | unchanged | v1.10.1 moves earlier by 5 working days |
+| Sprints 8 and 9 | unchanged | earlier by 10 working days |
+| Sprints 8–10 | unchanged | Sprint 11 starts Thu 11 Mar 2027 |
+| Sprints 8–11 | Wed 10 Mar 2027, and the train stops | — |
 
 ## Sprint table
 
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
-| 1 | **v1.1.0** minor, target Tue 19 Jan 2027 | 1 manifest, 2 harness, 4 owner-isolation + CONTRIBUTING, CI/CD gaps that do not call a paid model | Same default memory behavior. A manifest and doctor if they are green. A CONTRIBUTING section for modules. CI that installs a wheel and migrates a fresh database if those jobs are green. | Must-be-green list above. Anything else in the sprint rides to v1.1.1 behind its flag. |
-| 2 | **v1.1.1** patch, target Wed 27 Jan 2027 | 3 fixed retrieval sweeps (k, cap, tiered, hybrid) | No default change. A published sweep JSON for every arm that finished. | Must-be-green list above. Unfinished arms ride to the next patch. |
-| 3 | **v1.2.0** minor, target Mon 8 Feb 2027 | 5 typed quantities + SQL aggregate | Opt-in counting and sums if the flag is in the tag. Default stays off unless the exit JSON is already cited. | Must-be-green list above. |
-| 4 | **v1.3.0** minor, target Tue 16 Feb 2027 | 6 lexical arm + recency RRF | Opt-in lexical retrieval if it is green. Default off. | Must-be-green list above. |
-| 5 | **v1.4.0** minor, target Mon 22 Feb 2027 | 7 question-type routing | Lookup stays on today's path when the router ships. | Must-be-green list above. |
-| 6 | **v1.5.0** minor, target Mon 1 Mar 2027 | 8 adaptive k | An opt-in stop rule if the JSON exists. k=12 and the 1080-token cap stay the default. | Must-be-green list above. |
-| 7 optional | **v1.6.0** minor, target Wed 10 Mar 2027, skippable | 9 cached query-time extraction, counting only | Nothing, unless the sweep residue says to build it. | Skip the tag if the item is still Maybe. |
-| 8 optional | **v1.7.0** minor, target Wed 24 Mar 2027, skippable | 10 docs-as-memory | Opt-in doc tools. Default off. | Must-be-green list above. |
-| 9 optional | **v1.8.0** then patches, window ends Fri 23 Apr 2027, skippable | 11 small models, one per patch; curator last | One opt-in local model at a time, each only with its JSON. | Must-be-green list above. |
-| 10 optional | **v1.9.0** Thu 6 May 2027, **v1.9.1** Fri 14 May 2027, skippable | 12 throughput, poisoning, re-embed, retention; 10M-turn test last | Safer deletes and a documented ingest profile. Not a 10M claim until v1.9.1. | v1.9.0 must-be-green list. v1.9.1 only if the 10M report exists. |
+| 0 | **v1.0.2** patch, target Fri 8 Jan 2027 | Installer, free CI, #118 and #127, docs pass, visualizer-page decision | A plugin you can install from a wheel, uninstall, and roll back to v1.0.1. The visualizer page is not broken. README matches the release. | Must-be-green list. Required checks on `main` are Ray's setting, not this tag's code. |
+| 1 | **v1.1.0** minor, target Wed 27 Jan 2027 | 1 manifest, 2 harness, 4 owner-isolation + CONTRIBUTING | Same default memory behavior. A manifest and doctor if they are green. | Must-be-green list. The CI jobs from Sprint 0 are not repeated here. |
+| 2 | **v1.2.0** minor, target Wed 3 Feb 2027 | Full data visualizer | A page that shows which modules are on and the memory rows those modules wrote. | Must-be-green list. |
+| 3 | **v1.2.1** patch, target Wed 10 Feb 2027 | 3 fixed retrieval sweeps | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. Unfinished arms ride forward. |
+| 4 | **v1.3.0** minor, target Wed 17 Feb 2027 | 5 typed quantities + SQL aggregate | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
+| 5 | **v1.4.0** minor, target Wed 24 Feb 2027 | 6 lexical arm + recency RRF | Opt-in lexical retrieval if it is green. Default off. | Must-be-green list. |
+| 6 | **v1.5.0** minor, target Wed 3 Mar 2027 | 7 question-type routing | Lookup stays on today's path when the router ships. | Must-be-green list. |
+| 7 | **v1.6.0** minor, target Wed 10 Mar 2027 | 8 adaptive k | An opt-in stop rule if the JSON exists. k=12 and the cap stay the default. | Must-be-green list. |
+| 8 optional | **v1.7.0** minor, target Wed 17 Mar 2027 | 9 cached query-time extraction, counting only | Nothing, unless the residue says to build it. | Skip the tag if the item is still Maybe. |
+| 9 optional | **v1.8.0** minor, target Wed 24 Mar 2027 | 10 docs-as-memory | Opt-in doc tools. Default off. | Must-be-green list. |
+| 10 optional | **v1.9.0** then patches, window ends Wed 28 Apr 2027 | 11 small models, one per patch; curator last | One opt-in local model at a time, each only with its JSON. | Must-be-green list. |
+| 11 optional | **v1.10.0** Fri 21 May 2027, **v1.10.1** Fri 28 May 2027 | 12 throughput, poisoning, re-embed, retention; 10M last | Safer deletes and a documented ingest profile. Not a 10M claim until v1.10.1, and that date does not include the ingest. | v1.10.0 must-be-green list. v1.10.1 only if the report exists. |
 
 ## Summary
 
 | # | Item | Sprint | Core / optional | LOE (estimate) | ROI | Verdict |
 |---|---|---|---|---|---|---|
-| 1 | Module manifest | 1 | Core | L, 4–8 agent-days | Later modules stay flag-off. No benchmark delta by itself. | Yes |
-| 2 | Eval harness + landing gate | 1 | Core | M, 3–5 agent-days | Makes every later exit number real. Includes the `_eval\b` fix. | Yes |
-| 3 | Fixed sweeps (k, cap, tiered, hybrid) | 2 | Core | M, 2–4 agent-days plus answer-model spend (`unknown` $) | Tests k=12 and the ~1080-token cap before new retrieval code. | Yes |
-| 4 | Owner-isolation test + CONTRIBUTING | 1 | Core | S, 1–2 agent-days | Required before asking other people to run and extend the plugin. | Yes |
-| 5 | Typed quantities + SQL aggregate | 3 | Core | M, 3–6 agent-days | MEM-8 counting/sum/duration misses. 0/230 evidence turns have claims. | Yes |
-| 6 | Lexical arm + recency RRF | 4 | Core | M, 2–4 agent-days | The 67–80% retrieval-incomplete misses, for exact tokens. Flag stays off. | Yes |
-| 7 | Question-type routing | 5 | Core | S, 1–2 agent-days | Lookup questions skip the wide path. | Yes |
-| 8 | Adaptive k | 6 | Core as a measurement | S–M, 1–3 agent-days plus answer-model spend (`unknown` $) | A stop rule instead of another fixed k. Defaults do not flip here. | Yes |
-| 9 | Cached query-time extraction (counting only) | 7 | Optional | M, 3–5 agent-days | Only the counting residue left after 3, 5, and 8. | Maybe |
-| 10 | Docs-as-memory | 8 | Optional | L, 5–8 agent-days | Docs questions, not the 49 multi-session misses. | Maybe |
-| 11 | Small models + background curator | 9 | Optional | XL, 8–15 agent-days if all of it ships | Residue after the rules. Curator is the expensive part. | Maybe |
-| 12 | Throughput, poisoning, retention; 10M last | 10 | Optional | L–XL, 6–12 agent-days; 10M is the top of that range | Scale and abuse resistance. 10M does not gate v1.9.0. | Maybe |
+| 0a | Branded install/uninstall CLI | 0 | Core | 1 spec day + 2 build days | The front door. A clean venv, each option explained. | Yes |
+| 0b | Free CI release jobs | 0 | Core | 1 spec day + 2 build days | A tag that installs, migrates, and rolls back. | Yes |
+| 0c | Land #118 and #127 nits | 0 | Core | 1 spec day + 2 build days | Turns with `$` can get a Turn vertex. Nits are unread. | Yes |
+| 0d | Docs pass | 0 | Core | 1 spec day + 2 build days | README matches v1.0.2. | Yes |
+| 0e | Visualizer page: fix or experimental flag | 0 | Core | 1 spec day + 2 build days | A release cannot ship a page that errors. | Yes |
+| 1 | Module manifest | 1 | Core | 1 spec day + 2 build days | Later modules stay flag-off. No benchmark delta by itself. | Yes |
+| V | Full data visualizer | 2 | Core | 1 spec day + 2 build days | Shows which modules are on and the rows they wrote. Not a MEM-8 accuracy move. | Yes |
+| 2 | Eval harness + landing gate | 1 | Core | 1 spec day + 2 build days | Makes every later exit number real. Includes the `_eval\b` fix. | Yes |
+| 3 | Fixed sweeps (k, cap, tiered, hybrid) | 3 | Core | 1 spec day + 2 build days, plus answer-model spend (`unknown` $) | Tests k=12 and the ~1080-token cap. Answer-only, so the runtime fits. | Yes |
+| 4 | Owner-isolation test + CONTRIBUTING | 1 | Core | 1 spec day + 2 build days | Required before other people extend the plugin. | Yes |
+| 5 | Typed quantities + SQL aggregate | 4 | Core | 1 spec day + 2 build days | MEM-8 counting/sum/duration misses. 0/230 evidence turns have claims. | Yes |
+| 6 | Lexical arm + recency RRF | 5 | Core | 1 spec day + 2 build days | The 67–80% retrieval-incomplete misses, for exact tokens. Flag stays off. | Yes |
+| 7 | Question-type routing | 6 | Core | 1 spec day + 2 build days | Lookup questions skip the wide path. | Yes |
+| 8 | Adaptive k | 7 | Core as a measurement | 1 spec day + 2 build days, plus answer-model spend (`unknown` $) | A stop rule. Defaults do not flip. Answer-only. | Yes |
+| 9 | Cached query-time extraction (counting only) | 8 | Optional | 1 spec day + 2 build days | Only the counting residue left after 3, 5, and 8. | Maybe |
+| 10 | Docs-as-memory | 9 | Optional | 1 spec day + 2 build days | Docs questions, not the 49 multi-session misses. | Maybe |
+| 11 | Small models + background curator | 10 | Optional | 1 spec day + 2 build days per model; six of those if all ship | Residue after the rules. GPU timings are not agent days. | Maybe |
+| 12 | Throughput, poisoning, retention; 10M last | 11 | Optional | 1 spec day + 2 build days per slice (four slices, then the 10M harness) | Scale and abuse resistance. The 10M ingest is not in the 2 build days. | Maybe |
 
 ## Items
+
+### Sprint 0. A lightweight, release-ready plugin
+
+**Core. Sprint 0. v1.0.2.** Status: Not started. Starts after the LongMemEval 500 wrap-up, not before.
+
+**Goal.** A patch a new user can install from a wheel, uninstall, and roll back to v1.0.1, without a broken visualizer page and without the known `$` Turn-vertex bug still open.
+
+**Contents.**
+
+- Install and uninstall CLI in an isolated, clean venv. This is the front door. It is the old backlog installer: branded, and each option is explained with its pros and cons. `SKILL.md` `external_dirs` wiring is part of this item.
+- Free CI, moved here out of Sprint 1: clean-venv wheel install, migrations from zero on a fresh AGE+pgvector database, upgrade from the previous tag plus rollback, `scripts/release_gate.py` running in Actions, and the wheel attached to the GitHub Release. **Required checks on `main` are Ray's GitHub branch-protection setting.** They are not a code change. List them as an action for Ray next to the tag.
+- Merge #118 (`cursor/fix-118-agtype-param-binding-b914` at `a34ae72` on origin, 2026-12-03) and the #127 review nits. The nits were not re-read for this roadmap. Do not invent them.
+- Docs pass: README quickstart, an honest feature list, and the roadmap link (the link is already in the README; the quickstart and the feature list are the rest).
+- Visualizer-page decision. The page errored because Hermes blocks `127.0.0.1` URL calls. Ship a minimal fix, or put the page behind a flag marked experimental. A release-ready app cannot ship a broken page. The full visualizer is item V, not this decision.
+
+**Spec.** None yet. The CI audit in this file is the brief for the jobs. `scripts/release_gate.py` is the local version of the upgrade/rollback loop.
+
+**Depends on.** The wrap-up report existing. Not on the manifest.
+
+**Exit.** The Sprint 0 must-be-green list, with the workflow file path and the test output cited. #118 is merged, not merely on its branch.
+
+**LOE.** Five items, each 1 spec day + 2 build days (estimate), plus five next-day reviews and one buffer day. 21 working days.
+
+**ROI.** Someone can install v1.0.2 and not hit a dead visualizer or the `$` Turn gap. No MEM-8 accuracy change.
+
+**Verdict.** Yes.
+
+**Ray's action, not an agent task.** Turn on required checks for lint, property, and integration on `main`. The repo does not show whether they are on (`scripts/pr-wait-and-fix.sh` says they may not be).
 
 ### 1. Modular scaffolding and load manifest
 
@@ -125,11 +161,29 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** On a throwaway `*_eval` database: install from the manifest, enable one fixture module, migrate, turn the flag off, and show the doctor reports drift when that module's table is dropped by hand. Conversation row count is unchanged across rollback (cited from the test output). No production DSN.
 
-**LOE.** L, 4–8 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate). If the doctor and the batch interface do not fit, they ride to the next tag behind the flag. The date does not move.
 
 **ROI.** Items 5–11 can land dark. No MEM-8 category moves until a later module is enabled.
 
 **Verdict.** Yes.
+
+### V. Full data visualizer
+
+**Core. Sprint 2.** Status: Not started. This is the page. Sprint 0 only decides whether the current page is fixed or marked experimental.
+
+**Goal.** Read the manifest and show which modules are on, then the rows those modules wrote. No model call. Do not fetch `127.0.0.1` from inside Hermes if that is what Hermes blocks. Sprint 0 picks the transport. This item fills one page: module on/off, and a count of rows. Later modules add a panel when they land. A new 3D explorer is out of this item.
+
+**Spec.** None yet. Depends on item 1. The docs-as-memory spec is a later graph, not this page.
+
+**Depends on.** Item 1, and Sprint 0's page decision.
+
+**Exit.** A fixture manifest with one module on and one off shows that split, and a row count for the module that is on. Turning the flag off drops the panel and does not delete conversations. No production DSN.
+
+**LOE.** 1 spec day + 2 build days (estimate).
+
+**ROI.** Users can see the memory and which optional modules they turned on. Not one of the 49 MEM-8 multi-session misses.
+
+**Verdict.** Yes. Two build days cover that one page. Extra views ride to a later patch. The Wed 3 Feb 2027 tag still happens.
 
 ### 2. Experiment harness and landing gate
 
@@ -147,7 +201,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 - A fixture with 97 embeddings out of 100 exits before the answer stub. 98 of 100 calls the stub.
 - No `--reuse-dsn`. No raw turn text in the JSON.
 
-**LOE.** M, 3–5 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate).
 
 **ROI.** MEM-8's 67–80% incomplete-retrieval claim cannot be re-measured without this. The four empty injections in that pass are why the landing gate exists. That count is MEM-8, not re-counted here.
 
@@ -155,7 +209,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 3. Fixed retrieval sweeps
 
-**Core. Sprint 2.** Status: Not started. This used to sit inside adaptive k. It runs as soon as the harness exists, before quantity rows, lexical search, or routing.
+**Core. Sprint 3.** Status: Not started. This used to sit inside adaptive k. It runs as soon as the harness exists, before quantity rows, lexical search, or routing.
 
 **Goal.** One factor at a time from the v1.0.1 baseline: `vector_k` 12 (code default, `config.py`), injection cap `int(min(max_tokens, 1200) * 0.9)` = 1080 when `max_tokens` is 1200 (`src/hermes_memory/tokens.py`), `tiered_injection` on and off, `retrieval_mode` vector and hybrid. Record `min_similarity` explicitly (0.58 is the code default; 0.55 was the in-progress run's user config). Do not change those defaults in this sprint.
 
@@ -165,7 +219,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** One JSON under `docs/evals/` with gold-session coverage, accuracy by question type, tokens, prefetch p95, and cost or `unknown`, per arm. The v1.1.1 tag does not change `vector_k` or the cap.
 
-**LOE.** M, 2–4 agent-days (estimate), plus answer-model and judge tokens. Dollars `unknown`.
+**LOE.** 1 spec day + 2 build days (estimate), plus answer-model and judge tokens. Dollars `unknown`. Answer-only on the reused eval database, so the runtime fits in the build days. A fresh ingest does not.
 
 **ROI.** This is the measurement of MEM-8's k=12 and ~1080-token cap, before we build more retrieval. It decides how much of items 6 and 8 are still needed.
 
@@ -173,7 +227,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 4. Owner-isolation test and CONTRIBUTING
 
-**Core. Sprint 1.** Status: Not started. Split out of the old scale bundle so it lands before the project asks other people to run it. The 10M-turn test stays in item 12.
+**Core. Sprint 1.** Status: Not started. Split out of the old scale bundle so it lands in v1.1.0. The 10M-turn test stays in item 12. The installer and the free CI jobs are Sprint 0, not here.
 
 **Goal.** A test that owner B's delete does not remove owner A's rows. `CONTRIBUTING.md` states the module flag, the `*_eval` rule, tests first, the next V number, and that Ray merges.
 
@@ -183,7 +237,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** The test file path and a green CI run of that test. The CONTRIBUTING diff is in the same release tag.
 
-**LOE.** S, 1–2 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate).
 
 **ROI.** Public-repo trust. Not a MEM-8 accuracy move.
 
@@ -191,7 +245,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 5. Typed quantity rows and SQL aggregate
 
-**Core. Sprint 3.** Status: Not started.
+**Core. Sprint 4.** Status: Not started.
 
 **Goal.** Rules write counts, amounts, units, currency, and event dates. Prefetch answers count, sum, date-diff, and latest from SQL. No general model per turn. Flag default off until the exit file shows no category regression.
 
@@ -201,7 +255,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** On the reused LongMemEval `*_eval` database, after a rules backfill of that eval database only: counting, sum, and duration accuracy beside retrieval completeness, JSON path cited. No other category drops against the finished v1.0.1 500 JSON (`not run` until that file exists). Two distinct $15 events do not collapse under `claims_current_key`.
 
-**LOE.** M, 3–6 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate). A rules backfill of rows that are already stored is not a fresh ingest. If it turns into one, the JSON rides the next tag.
 
 **ROI.** MEM-8: about 92% of multi-session misses are counting, sum, or duration, and 0 of 230 evidence turns have claims. SQL does not fix a turn the retriever never returned (items 3, 6, and 8).
 
@@ -209,7 +263,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 6. Lexical arm and recency as its own RRF list
 
-**Core. Sprint 4.** Status: Not started.
+**Core. Sprint 5.** Status: Not started.
 
 **Goal.** Postgres `tsvector` on the served vector path, `lexical_arm` default off, plus recency as its own RRF list. Not a revived weighted sum (`docs/CORRECTIONS.md` #8). `ts_rank_cd` is not Okapi BM25. Current-and-previous rendering for knowledge-update stays behind the same flag rule.
 
@@ -217,9 +271,9 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Depends on.** Items 1 and 2.
 
-**Exit.** Flag on: a turn under `min_similarity` with an exact rare token is returned for that owner only. The block stays inside the cap. Coverage JSON against flag off. Lexical p95 is reported; the spec's 30 ms figure is a target (`not run`). The v1.3.0 default flag is false.
+**Exit.** Flag on: a turn under `min_similarity` with an exact rare token is returned for that owner only. The block stays inside the cap. Coverage JSON against flag off. Lexical p95 is reported; the spec's 30 ms figure is a target (`not run`). The v1.4.0 default flag is false.
 
-**LOE.** M, 2–4 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate).
 
 **ROI.** MEM-8 retrieval incompleteness is 67–80% of misses. Names and amounts are exact tokens.
 
@@ -227,7 +281,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 7. Question-type routing
 
-**Core. Sprint 5.** Status: Not started.
+**Core. Sprint 6.** Status: Not started.
 
 **Goal.** Keyword routes: `count`, `sum`, `date_diff`, `latest`, `lookup`. Lookup keeps today's path. A learned router is item 11 and has to beat these keywords.
 
@@ -237,7 +291,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** Agreement with a hand-labeled route file cut from the finished 500. No lookup accuracy drop versus unrouted. Counting questions are the ones that receive the aggregate line when the flag is on. Temporal and knowledge-update routes are `not run` on the MEM-8 181, which has none of those questions.
 
-**LOE.** S, 1–2 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate).
 
 **ROI.** Stops lookup questions paying a wide path. No MEM-8 misroute count exists.
 
@@ -245,7 +299,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 8. Adaptive k
 
-**Core as a measurement. Sprint 6.** Status: Not started.
+**Core as a measurement. Sprint 7.** Status: Not started.
 
 **Goal.** After the fixed sweeps, add a stop rule: raise k until the similarity gap falls or the last batch adds no new session. Tiered pointers hold the tail. Do not change the default k or cap in this sprint.
 
@@ -255,7 +309,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** Adaptive-arm JSON with coverage, accuracy, tokens, and p95. An arm over the graph-layer 300 ms budget at 10k turns is reported and is not the default. The 10k cell is `not run` until that corpus exists.
 
-**LOE.** S–M, 1–3 agent-days (estimate), plus answer-model spend (`unknown` $).
+**LOE.** 1 spec day + 2 build days (estimate), plus answer-model spend (`unknown` $). Answer-only, so the runtime fits.
 
 **ROI.** A stopping rule instead of guessing another fixed k. Item 3 already answered "is 12 too small."
 
@@ -263,7 +317,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 9. One cached query-time extraction pass, counting questions only
 
-**Optional. Sprint 7.** Status: Not started.
+**Optional. Sprint 8.** Status: Not started.
 
 **Goal.** If a counting question still has no quantity rows after rules and retrieval, one extraction pass over the candidate turns, SQL for the count, cache with the span ids scanned. Second pass: no model. Not lookup, sum, or temporal. Not the default prefetch. Whether this may exceed 300 ms is an open decision.
 
@@ -273,7 +327,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** First pass: model calls ≤ counting questions. Second pass over the same span ids: 0. A cached count does not cover spans that were not scanned.
 
-**LOE.** M, 3–5 agent-days (estimate). Model dollars `unknown`.
+**LOE.** 1 spec day + 2 build days (estimate). Model dollars `unknown`.
 
 **ROI.** MEM-8: only 3 (tiered off) and 1 (tiered on) misses had every evidence turn and still failed. The residue may be small. That is why the sprint tag is skippable.
 
@@ -281,7 +335,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 10. Docs-as-memory
 
-**Optional. Sprint 8.** Status: Not started.
+**Optional. Sprint 9.** Status: Not started.
 
 **Goal.** Deterministic Doc/Section/Symbol/ConfigKey graph linked to today's File/Imports ingest. No LLM, no supersession, commit-stamped. `doc_tools` default off. This repo first.
 
@@ -291,7 +345,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 **Exit.** Fixture `doc_config` returns path and commit, not another owner's conversation. No secret-like config value in graph properties. No LLM call in the test.
 
-**LOE.** L, 5–8 agent-days (estimate).
+**LOE.** 1 spec day + 2 build days (estimate). If the parsers do not fit, extra labels ride to the next patch.
 
 **ROI.** Not the 49 multi-session misses. Contributor-facing doc search.
 
@@ -299,7 +353,7 @@ Skipping a sprint does not move sprints that already finished. Dates above assum
 
 ### 11. Phase 2 small models, one at a time, including the background curator
 
-**Optional. Sprint 9.** Status: Not started. One model per patch.
+**Optional. Sprint 10.** Status: Not started. One model per patch.
 
 **Goal.** Local ONNX on a T1000 (4 GB) plus CPU, beside nomic, only where rules lost. Order: router head only if it beats item 7; salience head only if it beats `_is_noise` without dropping short facts; GLiNER-small; MiniLM-L6 reranker; DeBERTa-v3-small NLI. `bge-reranker-v2-m3` is out (568M parameters, cited in the Phase 2 note).
 
@@ -311,7 +365,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 **Exit.** Per patch, a `docs/evals/` JSON with device, p50/p95, RSS, and the delta against the rule. Blank latency stays blank. Curator: delete the derived table, rerun, row count matches; deleting a source turn deletes its derived rows; prefetch does not call the curator.
 
-**LOE.** XL, 8–15 agent-days (estimate) for all of it. One model is S–M, 1–3 agent-days (estimate). GPU numbers are `not run` until a T1000 is on the harness.
+**LOE.** 1 spec day + 2 build days per model (estimate). Six of those if the curator ships too. GPU p95 is `not run` until a T1000 is actually run. That wait is not agent time, and it does not move the Wed 28 Apr 2027 end of the window. A patch without a JSON does not claim the model.
 
 **ROI.** Residue after items 3, 5, 6, and 8. MEM-8 does not by itself justify five models.
 
@@ -319,7 +373,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 ### 12. Throughput, poisoning, retention, and the 10M-turn test
 
-**Optional. Sprint 10.** Status: Not started. The 10M-turn test is the last checkbox. v1.9.0 can ship without it.
+**Optional. Sprint 11.** Status: Not started. The 10M-turn test is the last checkbox. v1.10.0 can ship without it. The Fri 28 May 2027 date is agent time for the harness. It is not a loaded 10M corpus. Ingest at that scale is DB-write bound and is outside the 2 build days.
 
 **Goal.**
 
@@ -333,7 +387,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 **Exit.** v1.9.0: the profiled seconds-per-question log, the poisoning test, and retention docs. v1.9.1: the 10M report, or no tag.
 
-**LOE.** L–XL, 6–12 agent-days (estimate). The 10M run is the part that dominates.
+**LOE.** 1 spec day + 2 build days per slice (estimate): throughput, poisoning, retention, re-embed, then a separate slice for the 10M harness. The ingest itself is `unknown` wall-clock.
 
 **ROI.** Scale and abuse resistance, not the MEM-8 49 misses.
 
@@ -374,7 +428,7 @@ Other workflows (`opencode-*.yml`, `pr-review-autofix.yml`) are review bots. The
 | Tag-triggered release already exists (`ci.yml` job `release`) and checks version plus changelog. It does not upload a wheel. | S, under 1 agent-day to attach the wheel built by the clean-venv job | Users can install the tag without cloning. | Yes | Runner minutes. |
 | Nightly or weekly longer benchmark (the widening arms, not 30 questions). The existing nightly job is Ollama embed verify, not LongMemEval. | M, 2–4 agent-days | Trend on the MEM-8 categories without blocking a PR. | Maybe | **Live arms cost answer-model and judge tokens every night. Weekly `workflow_dispatch` default, not a nightly, until a dollar figure exists (`unknown` now).** The Ollama nightly already spends a model download and runner time; leave it. |
 
-Sprint 1 is where the free gaps land (required checks, wheel, fresh migrate, upgrade/rollback job, wheel on the GitHub Release, fixture smoke). The paid smokes stay off the PR path. Item 3's full sweeps are Sprint 2, not the every-PR smoke.
+Sprint 0 is where the free gaps land (wheel, fresh migrate, upgrade/rollback, `scripts/release_gate.py` in Actions, wheel on the GitHub Release). Required checks on `main` are Ray's setting, listed on Sprint 0, not an agent task. The paid smokes stay off the PR path. Item 3's sweeps are Sprint 3, not the every-PR smoke.
 
 ## In review, not done
 
@@ -386,7 +440,7 @@ Unordered. Optional. LOE is an estimate. An agent does not start one unless Ray 
 
 | Item | LOE (estimate) | ROI | Verdict |
 |---|---|---|---|
-| Branded CLI installer in an isolated venv | M, 2–4 agent-days | The front door. It reads and writes the item 1 manifest, so it waits on that item. | Maybe |
+| Branded CLI installer in an isolated venv | Moved to Sprint 0. It does not wait on the manifest. The manifest can teach it new flags later. | The front door for v1.0.2. | Yes, in Sprint 0 |
 | Repo cleanup and folder reorg | S–M, 1–3 agent-days | `format_injection` is defined in `provider_helpers.py`; the served prefetch only mentions it as a revert. Confirm no other caller before deleting. | Maybe |
 | Docs consolidation | S–M, 1–3 agent-days | `docs/README.md` already says archived plans are not status. | Maybe |
 | Spec 7 PR, rebase `wip/spec7` | S, 1–2 agent-days | Work-item splitting ([dev spec](docs/hermes-memory-dev-spec.md) Spec 7). Not a MEM-8 lever. `wip/spec7` was not on origin at ls-remote on 2026-12-03. | Maybe |
