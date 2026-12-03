@@ -188,13 +188,18 @@ A local pytest pass is not a repository claim. A green PR is not a green `main`.
 - [#73](https://github.com/rubyrayjuntos/hermes-memory/issues/73) as an MVP row. Naming/hygiene only.
 
 
-## Disposable release-gate readiness (local only)
+## Disposable release-gate readiness
 
 `python scripts/release_gate.py` runs the non-integration suite, the CI Ruff
 scope plus the gate script, the declared mypy scope, and offline wheel build,
 metadata and provider-registration checks in copied source with generated
 `HOME`/Hermes home. It invokes no live lifecycle commands. Command status is
 reported; arbitrary child output is withheld to avoid publishing credentials.
+
+That static command is also the `release gate (static)` job in
+`.github/workflows/ci.yml` (pull requests, pushes to `main`, and `v*` tags;
+not the daily cron). The job does not pass `--live`. The live `--execute`
+path stays an operator command. No Open/Met row changes because the job exists.
 
 This supports review of `D-MVP-3` (test coverage) and `D-PROD-4` (packaging
 readiness); it does not replace merged CI evidence, version/tag work, or any
@@ -249,3 +254,4 @@ transcript (`DEFINITION_OF_DONE.md`). Remaining release blockers:
 | 1.3 | 2026-09-05 | 2026-11-14 | Claude | Add current install, dependency and memory-scope evidence and list remaining release blockers; no status changes. |
 | 1.4 | 2026-09-05 | 2026-11-14 | Claude | Note V16 outbox retry under `D-MVP-1`; record tag `v0.9.0` (matches `pyproject.toml` 0.9.0) under `D-PROD-4` and in the blocker list; point the installed pin at the bundled build's version file. No status changes. |
 | 1.5 | 2026-09-05 | 2026-11-27 | Claude | Add a note that `v1.0.0` means "stable for a single local operator," not a Production claim. No criteria status changes. |
+| 1.6 | 2026-09-05 | 2026-12-03 | Cursor Agent | Note that the static release gate also runs in Actions. No criteria status changes. |
