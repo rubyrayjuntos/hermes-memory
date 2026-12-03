@@ -6,6 +6,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- README is the v1.0.1 front door: the quickstart pins the `v1.0.1` tag, the feature list separates default / opt-in / experimental, and answering is described as vector retrieval with the graph off the prompt path. Roadmap and contributing are linked from the top. The tiered-injection tables moved to `docs/evals/README.md` with the same figures and the same JSON sources. `CONTRIBUTING.md` points at `ROADMAP.md` and at the existing `good first issue` / `help wanted` labels.
+
 ## [1.0.1] - 2026-11-28
 
 ### Fixed

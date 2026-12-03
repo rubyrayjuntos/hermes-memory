@@ -1,5 +1,7 @@
 # Release criteria — Hermes Librarian
 
+> **Package version on `main` (checked 2026-12-03):** `pyproject.toml` is `1.0.1`. The next paragraph's "`0.9.0`" and "Alpha, local trust" wording is the 2026-09 snapshot, not the current package version. The Open/Met table below is still the snapshot at `58e2662` (2026-09-08). Re-check a row before treating it as closed. This file is the destination table. The public plan is [`ROADMAP.md`](ROADMAP.md).
+
 This is a **destination**, not a status label and not a roadmap.
 
 **`v1.0.0` means "stable for a single local operator."** It is not a Production
