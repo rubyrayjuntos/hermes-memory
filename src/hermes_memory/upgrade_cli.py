@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hermes_memory import __version__
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HERMES_HOME = Path.home() / ".hermes"
 
@@ -73,7 +75,7 @@ def merge_env_file(path: Path, updates: dict) -> None:
 def main():
     parser = argparse.ArgumentParser(
         prog="hermes-memory-upgrade",
-        description="Upgrade Hermes Librarian from any prior version to 0.1.0.",
+        description=f"Upgrade Hermes Librarian from any prior version to {__version__}.",
     )
     parser.add_argument("--from-dsn", default=None,
                         help="Source Postgres DSN (legacy 5440 hermes DB)")

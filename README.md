@@ -85,8 +85,9 @@ machine:
 
 You do **not** need to clone this repository to use the plugin. Source builds
 bundle the installation and migration assets into the wheel. The install
-path is Git-based; the CD workflow creates GitHub Releases for tagged commits
-but does not publish a wheel to a package index.
+path is Git-based. A push of a `v*` tag runs the `release` job in
+`.github/workflows/ci.yml`, which creates a GitHub Release and does not
+publish a wheel to a package index.
 
 ### Prerequisites
 
