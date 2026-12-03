@@ -24,6 +24,7 @@ Recommended, not created: one GitHub milestone per sprint below, and the labels 
 ## Release train
 
 - `main` is always releasable. A red required check blocks merge.
+- **The date is fixed and the scope moves.** Each sprint tags on its target date. An item that is not green rides the next release behind its flag (default off). The tag is not slipped to finish it. Must-be-green lists are in the date table.
 - New modules merge behind a flag that defaults off. Item 1 (the manifest) is what makes that the normal path instead of a one-off config key.
 - A module's default flips to on only after its benchmark delta is in a file and no named category regresses. The flip is its own commit, cited in the release notes.
 - Rollback is the flag back to off, plus the previous tag. The manifest records the flag. Uninstall/reinstall of a tag is the operator path `scripts/release_gate.py` already describes. A database migration that is not a flag stays additive so the previous tag still boots.
@@ -36,20 +37,62 @@ Figures marked **MEM-8** are from Ray's read-only pass on 2026-12-02 over the sh
 
 MEM-8, as Ray stated it: 49 multi-session misses in the tiered-off/on union; retrieval incomplete for 67–80% of misses; about 92% of the multi-session misses are counting, sum, or duration; 0 of 230 multi-session evidence turns have claims.
 
+## Dates
+
+These dates are a calendar laid on the LOE estimates. They are not a measurement of velocity. Ray can change any assumption below and the dates move with it.
+
+- Sprint 1 starts Monday 7 December 2026. That is the first working day after the LongMemEval ingest ETA of about Friday 4 December 2026. The 500-question run itself is still `not run` to completion.
+- One agent-day is one working day. Sprints run one at a time, one agent, no overlap.
+- Each sprint's build length is the **top** of the LOE range for every item in that sprint, added together. Sprint 1 also adds the top of each CI gap that is not already inside those items: required checks 1, clean-venv wheel 1, fresh-migrate image 2, upgrade/rollback job 3, wheel upload 1. The fixture smoke is inside item 2's 5 days. The live model smoke is not in these totals.
+- Review: **1 working day per pull request**, after the build for that PR, before the next PR starts. Ray merges every PR. Sprint 1 assumes 4 PRs (manifest, harness, isolation + CONTRIBUTING, CI bundle). Sprints 2–8 assume 1 PR each. Sprint 9 assumes 6 (five models and the curator). Sprint 10 assumes 2 (v1.9.0 and v1.9.1).
+- Plus **1 release-buffer day** at the end of each sprint.
+- Skip Saturday, Sunday, 24 December 2026, 25 December 2026, 31 December 2026, and 1 January 2027. No other holidays are skipped.
+- Of item 12's 12-day top, **8 days are assumed for v1.9.0** (throughput, poisoning, retention, re-embed) and **4 days for the 10M test**. That split is not in the original LOE. It is only so the two tags have dates.
+
+**The date is fixed and the scope moves.** A sprint tags on its target date. Any item that is not green rides the next release, behind its flag, default off. The tag is not held for it.
+
+Sprint 7, 8, 9, and 10 are optional. If one is skipped, later sprints start the next working day after the previous sprint's target, and their target dates move earlier by that sprint's working-day length (build + review + buffer).
+
+| Sprint | Version | Start | Target | Working days | Must be green to tag |
+|---|---|---|---|---|---|
+| 1 | v1.1.0 minor | Mon 7 Dec 2026 | Tue 19 Jan 2027 | 28 | CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Owner-isolation test green. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
+| 2 | v1.1.1 patch | Wed 20 Jan 2027 | Wed 27 Jan 2027 | 6 | Those three CI jobs still green. Defaults from v1.1.0 unchanged. Baseline sweep arm JSON committed under `docs/evals/`. |
+| 3 | v1.2.0 minor | Thu 28 Jan 2027 | Mon 8 Feb 2027 | 8 | CI green. Quantity flag **off** unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
+| 4 | v1.3.0 minor | Tue 9 Feb 2027 | Tue 16 Feb 2027 | 6 | CI green. `lexical_arm` default false. Owner-scoped lexical test green if the flag ships; if the arm is not ready it rides to the next tag. |
+| 5 | v1.4.0 minor | Wed 17 Feb 2027 | Mon 22 Feb 2027 | 4 | CI green. Lookup accuracy does not drop vs the unrouted baseline JSON. Router flag off if that file is missing. |
+| 6 | v1.5.0 minor | Tue 23 Feb 2027 | Mon 1 Mar 2027 | 5 | CI green. `vector_k` still 12 and the injection cap still 1080. Adaptive arm either has a JSON or rides forward. |
+| 7 optional | v1.6.0 minor | Tue 2 Mar 2027 | Wed 10 Mar 2027 | 7 | Skip the tag if the item is still Maybe. If tagged: CI green, and the pass is not on the default prefetch. |
+| 8 optional | v1.7.0 minor | Thu 11 Mar 2027 | Wed 24 Mar 2027 | 10 | CI green. `doc_tools` default off. Fixture test green, or the module rides forward. |
+| 9 optional | v1.8.0 then v1.8.x | Thu 25 Mar 2027 | Fri 23 Apr 2027 | 22 | Each patch tags only with its own `docs/evals/` JSON. No JSON, no claim for that model. Curator is the last patch in the window. |
+| 10 optional | v1.9.0 | Mon 26 Apr 2027 | Thu 6 May 2027 | 9 of 15 | CI green. Owner-isolation test still green. Poisoning test green, or that guard rides to v1.9.1. 10M is not required. |
+| 10 optional | v1.9.1 | Fri 7 May 2027 | Fri 14 May 2027 | 6 of 15 | The 10M report exists, or this tag is not cut. |
+
+If optional sprints are skipped, later targets move earlier by the working days in the table above (7, 10, 22, and 15).
+
+| If you skip | Next sprint starts | That sprint's new target | Core track (through v1.5.0) |
+|---|---|---|---|
+| Nothing | as in the table | as in the table | Mon 1 Mar 2027 |
+| Sprint 7 only | Sprint 8 on Tue 2 Mar 2027 | v1.7.0 on Mon 15 Mar 2027 | unchanged, Mon 1 Mar 2027 |
+| Sprints 7 and 8 | Sprint 9 on Tue 2 Mar 2027 | v1.8.0 window ends Wed 31 Mar 2027 | unchanged |
+| Sprints 7–9 | Sprint 10 on Tue 2 Mar 2027 | v1.9.1 on Mon 22 Mar 2027 | unchanged |
+| Sprints 7–10 | — | Core track ends at v1.5.0 on Mon 1 Mar 2027 | Mon 1 Mar 2027 |
+
+Skipping a sprint does not move sprints that already finished. Dates above assume the skip is decided before that sprint's start.
+
 ## Sprint table
 
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
-| 1 | **v1.1.0** minor | 1 manifest, 2 harness, 4 owner-isolation + CONTRIBUTING, CI/CD gaps that do not call a paid model | Same default memory behavior. A manifest and doctor. A CONTRIBUTING section for modules. CI that installs a wheel and migrates a fresh database. | Tag matches `pyproject.toml` and `CHANGELOG.md`. Default `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1 (test output). Owner-isolation test green. Wheel install and fresh migrate green. |
-| 2 | **v1.1.1** patch | 3 fixed retrieval sweeps (k, cap, tiered, hybrid) | No default change. A published sweep JSON. | `docs/evals/` JSON for those arms, with coverage, accuracy, tokens, latency, and cost or `unknown`. Defaults unchanged. |
-| 3 | **v1.2.0** minor | 5 typed quantities + SQL aggregate | Opt-in counting and sums. Default stays off unless the exit file already shows no category regression, in which case the release notes cite that file and the flag is on. | Eval JSON path plus the no-collapse unit test. |
-| 4 | **v1.3.0** minor | 6 lexical arm + recency RRF | Opt-in lexical retrieval. Default off. | Flag-on vs flag-off coverage JSON. Default flag false in the tag. |
-| 5 | **v1.4.0** minor | 7 question-type routing | Lookup stays on today's path. Counting can see the aggregate line when the flag is on. | Route-agreement file. No lookup regression vs the unrouted baseline. |
-| 6 | **v1.5.0** minor | 8 adaptive k | An opt-in stop rule. k=12 and the 1080-token cap stay the default unless a later patch cites the JSON. | Adaptive-arm JSON. p95 over 300 ms is reported, not shipped as the default. |
-| 7 | **v1.6.0** minor, only if item 9 is still worth it | 9 cached query-time extraction, counting only | Nothing, unless the sweep residue says to build it. | Skip the tag if the item stays Maybe. |
-| 8 | **v1.7.0** minor | 10 docs-as-memory | Opt-in doc tools. Default off. | Fixture `doc_config` test. No LLM call. |
-| 9 | **v1.8.0** minor, then **v1.8.x** patches | 11 small models, one per patch; curator last in the sprint | One opt-in local model at a time. | One `docs/evals/` JSON per model. A patch that has no JSON does not claim the model. |
-| 10 | **v1.9.0** minor, then **v1.9.1** only when the 10M number exists | 12 throughput, poisoning, re-embed, retention; 10M-turn test last | Safer deletes and a documented ingest profile. Not a 10M claim until that patch. | v1.9.0 does not require the 10M cell. v1.9.1 is the 10M report or it is not cut. |
+| 1 | **v1.1.0** minor, target Tue 19 Jan 2027 | 1 manifest, 2 harness, 4 owner-isolation + CONTRIBUTING, CI/CD gaps that do not call a paid model | Same default memory behavior. A manifest and doctor if they are green. A CONTRIBUTING section for modules. CI that installs a wheel and migrates a fresh database if those jobs are green. | Must-be-green list above. Anything else in the sprint rides to v1.1.1 behind its flag. |
+| 2 | **v1.1.1** patch, target Wed 27 Jan 2027 | 3 fixed retrieval sweeps (k, cap, tiered, hybrid) | No default change. A published sweep JSON for every arm that finished. | Must-be-green list above. Unfinished arms ride to the next patch. |
+| 3 | **v1.2.0** minor, target Mon 8 Feb 2027 | 5 typed quantities + SQL aggregate | Opt-in counting and sums if the flag is in the tag. Default stays off unless the exit JSON is already cited. | Must-be-green list above. |
+| 4 | **v1.3.0** minor, target Tue 16 Feb 2027 | 6 lexical arm + recency RRF | Opt-in lexical retrieval if it is green. Default off. | Must-be-green list above. |
+| 5 | **v1.4.0** minor, target Mon 22 Feb 2027 | 7 question-type routing | Lookup stays on today's path when the router ships. | Must-be-green list above. |
+| 6 | **v1.5.0** minor, target Mon 1 Mar 2027 | 8 adaptive k | An opt-in stop rule if the JSON exists. k=12 and the 1080-token cap stay the default. | Must-be-green list above. |
+| 7 optional | **v1.6.0** minor, target Wed 10 Mar 2027, skippable | 9 cached query-time extraction, counting only | Nothing, unless the sweep residue says to build it. | Skip the tag if the item is still Maybe. |
+| 8 optional | **v1.7.0** minor, target Wed 24 Mar 2027, skippable | 10 docs-as-memory | Opt-in doc tools. Default off. | Must-be-green list above. |
+| 9 optional | **v1.8.0** then patches, window ends Fri 23 Apr 2027, skippable | 11 small models, one per patch; curator last | One opt-in local model at a time, each only with its JSON. | Must-be-green list above. |
+| 10 optional | **v1.9.0** Thu 6 May 2027, **v1.9.1** Fri 14 May 2027, skippable | 12 throughput, poisoning, re-embed, retention; 10M-turn test last | Safer deletes and a documented ingest profile. Not a 10M claim until v1.9.1. | v1.9.0 must-be-green list. v1.9.1 only if the 10M report exists. |
 
 ## Summary
 

@@ -6,7 +6,8 @@
 combining PostgreSQL + pgvector for semantic recall and Apache AGE for knowledge graph entity expansion, all in a single database.
 
 This is an **unofficial community plugin** (provider name `hybrid-age`).
-**Status: v1.0.0, stable** for a single local operator. Tested against Hermes Agent v0.20.x.
+**Status: v1.0.1, stable** for a single local operator. Tested against Hermes Agent v0.20.x.
+The version matches `pyproject.toml` (it previously said v1.0.0).
 All database and API bindings are **loopback only** (`127.0.0.1`).
 
 - **Stable:** vector recall, tiered memory injection with the `memory_get` / `memory_search`
