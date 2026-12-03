@@ -6,6 +6,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Graph Explorer inside Hermes is experimental and off by default.** The
+  sidebar page (`desktop-plugins/graph-explorer/`) loads a notice and does not
+  embed `http://127.0.0.1:7890/api/librarian/explorer`. Hermes blocks that
+  address on the `@url` accessor (`Blocked: URL targets a private or internal
+  network address`). This change does not relax that guard. Opt in with
+  `localStorage.setItem('hermes.graphExplorerExperimental', '1')`. The browser
+  inspector is unchanged.
+
 ## [1.0.1] - 2026-11-28
 
 ### Fixed
