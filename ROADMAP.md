@@ -43,58 +43,59 @@ These dates are a calendar on the assumptions below. They are not a measurement.
 
 - The LongMemEval-S 500 wrap-up (re-runs of the gated questions, full-context 50, judging, the report) finishes before Sprint 0. Ingest ETA was about Friday 4 December 2026. That wrap-up is **not** inside the sprint lengths. Finished accuracy is `not run`. If the report is not in the repo on the morning of Monday 7 December 2026, Sprint 0 starts the next working day after it lands, and every later date shifts by the same number of working days.
 - Sprint 0 starts Monday 7 December 2026 under that assumption.
-- This is AI-agent coding. Time goes into a short implementation spec first, then the build. **Per item: 1 spec day + 2 build days**, the top of "about 0.5–1 day of spec plus 1–2 days of build". One item is one PR.
-- What agents do not speed up: Ray's review, CI, and benchmark wall-clock. Review is the **next working day** after the PR is pushed (not the same day). CI for lint, property, and integration is hours and is assumed to fit in that review day. An answer-only re-run on the already-ingested eval database is fast and cheap and fits in the 2 build days. A fresh ingest does not. Ingest is DB-write bound. No sprint budget below includes a fresh ingest. The ~600 s/question figure still has no source file.
-- Plus **1 release-buffer day** at the end of each sprint.
+- This is AI-agent coding. Time goes into a short implementation spec first, then the build. **Per item: 1 spec day + 2 build days**, the top of "about 0.5–1 day of spec plus 1–2 days of build". One item is one PR, on its own agent.
+- **Independent items in a sprint run in parallel.** The sprint's agent window is the longest lane, which is 3 working days when every lane is one item. Serialize only a real dependency. Those are listed under each sprint. Sprint 0's six items have none between them.
+- What agents do not speed up: Ray's review, CI, and benchmark wall-clock. **Ray reviews up to 3 PRs per working day**, starting the next working day after the agent window. Review days for a sprint are `ceil(PR count / 3)`. One PR still takes one review day. CI for lint, property, and integration is hours and fits in that review day. An answer-only re-run on the already-ingested eval database is fast and cheap and fits in the 2 build days. A fresh ingest does not. Ingest is DB-write bound. No sprint budget below includes a fresh ingest. The ~600 s/question figure still has no source file.
+- Plus **1 release-buffer day** after review.
+- A parallel sprint with N items is `3 + ceil(N / 3) + 1` working days. Sprint 0 is 6 items: 3 + 2 + 1 = 6 working days, Mon 7 Dec through Mon 14 Dec, tag **Tue 15 Dec 2026**.
 - Skip Saturday, Sunday, 24 December 2026, 25 December 2026, 31 December 2026, and 1 January 2027.
-- Sprints run one at a time. Items inside a sprint are sequential.
-- Sprint 0 is five items (21 working days): installer, free CI, #118 plus the #127 nits, the docs pass, the visualizer-page decision. Required checks on `main` are Ray's GitHub setting and are not in those 21 days.
-- Later optional sprints that are one item are 5 working days (3 + 1 review + 1 buffer). Sprint 10 is six items (25 days). Sprint 11's v1.10.0 is four items (17 days). The v1.10.1 row is 5 days of agent time for the harness only.
+- Sprints still run one after another, because each release is the base for the next. Items inside a sprint do not wait on each other unless a dependency says so.
+- Required checks on `main` are Ray's GitHub setting and are not in the agent days.
 
 **The date is fixed and the scope moves.** A sprint tags on its target date. Any item that is not green rides the next release, behind its flag, default off. The tag is not held for it.
 
-| Sprint | Version | Start | Target | Must be green to tag |
-|---|---|---|---|---|
-| 0 | v1.0.2 patch | Mon 7 Dec 2026 | Fri 8 Jan 2027 | Install and uninstall from the wheel in a clean venv. CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Fresh AGE+pgvector database migrates from zero. Upgrade from the v1.0.1 tag and rollback to it, via `scripts/release_gate.py` in Actions. The visualizer page either loads or is behind a flag marked experimental. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
-| 1 | v1.1.0 minor | Mon 11 Jan 2027 | Wed 27 Jan 2027 | CI green. Manifest installs one fixture module and rolls it back with conversations unchanged. Owner-isolation test green. Harness refuses port 5450 and 5452. |
-| 2 | v1.2.0 minor | Thu 28 Jan 2027 | Wed 3 Feb 2027 | CI green. Visualizer shows which manifest modules are on, or the page stays behind the Sprint 0 experimental flag and this tag does not claim it. |
-| 3 | v1.2.1 patch | Thu 4 Feb 2027 | Wed 10 Feb 2027 | CI green. Defaults from v1.1.0 unchanged. Baseline sweep JSON under `docs/evals/`. |
-| 4 | v1.3.0 minor | Thu 11 Feb 2027 | Wed 17 Feb 2027 | CI green. Quantity flag off unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
-| 5 | v1.4.0 minor | Thu 18 Feb 2027 | Wed 24 Feb 2027 | CI green. `lexical_arm` default false. Owner-scoped lexical test green if the flag ships; otherwise it rides forward. |
-| 6 | v1.5.0 minor | Thu 25 Feb 2027 | Wed 3 Mar 2027 | CI green. Lookup accuracy does not drop vs the unrouted baseline. Router flag off if that file is missing. |
-| 7 | v1.6.0 minor | Thu 4 Mar 2027 | Wed 10 Mar 2027 | CI green. `vector_k` still 12 and the injection cap still 1080. |
-| 8 optional | v1.7.0 minor | Thu 11 Mar 2027 | Wed 17 Mar 2027 | Skip the tag if the item is still Maybe. If tagged: CI green, and the pass is not on the default prefetch. |
-| 9 optional | v1.8.0 minor | Thu 18 Mar 2027 | Wed 24 Mar 2027 | CI green. `doc_tools` default off. Fixture test green, or the module rides forward. |
-| 10 optional | v1.9.0 then patches | Thu 25 Mar 2027 | Wed 28 Apr 2027 | Each patch tags only with its own `docs/evals/` JSON. No JSON, no claim. GPU numbers stay `not run` if the T1000 has not been run. |
-| 11 optional | v1.10.0 | Thu 29 Apr 2027 | Fri 21 May 2027 | CI green. Owner-isolation still green. Poisoning test green, or that guard rides forward. 10M is not required. |
-| 11 optional | v1.10.1 | Mon 24 May 2027 | Fri 28 May 2027 | The 10M report exists, or this tag is not cut. The date is the harness, not a finished ingest. |
+| Sprint | Version | Start | Target | Lanes (parallel) | Must be green to tag |
+|---|---|---|---|---|---|
+| 0 | v1.0.2 patch | Mon 7 Dec 2026 | Tue 15 Dec 2026 | Six, no dependencies between them: installer; free CI; #118 and #127; docs pass; visualizer fix-or-flag; prefetch warm-up | Install and uninstall from the wheel in a clean venv. CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Fresh AGE+pgvector database migrates from zero. Upgrade from the v1.0.1 tag and rollback to it, via `scripts/release_gate.py` in Actions. The visualizer page either loads or is behind a flag marked experimental. After a cold init, the first prefetch that should hit stored context returns it within `prefetch_timeout_s` (default 2), and a timeout is logged or marked rather than silently treated as no memory. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
+| 1 | v1.1.0 minor | Wed 16 Dec 2026 | Tue 22 Dec 2026 | Three, independent: manifest; harness (uses today's config fields); owner-isolation + CONTRIBUTING | CI green. Manifest installs one fixture module and rolls it back with conversations unchanged. Owner-isolation test green. Harness refuses port 5450 and 5452. |
+| 2 | v1.2.0 minor | Wed 23 Dec 2026 | Mon 4 Jan 2027 | One. Depends on the manifest and on Sprint 0's page decision. | CI green. Visualizer shows which manifest modules are on, or the page stays behind the Sprint 0 experimental flag and this tag does not claim it. |
+| 3 | v1.2.1 patch | Tue 5 Jan 2027 | Mon 11 Jan 2027 | One. Depends on the harness. Answer-only on the reused eval DB. | CI green. Defaults from v1.1.0 unchanged. Baseline sweep JSON under `docs/evals/`. |
+| 4 | v1.3.0 minor | Tue 12 Jan 2027 | Mon 18 Jan 2027 | One. Depends on the manifest and the harness. | CI green. Quantity flag off unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
+| 5 | v1.4.0 minor | Tue 19 Jan 2027 | Mon 25 Jan 2027 | One. Depends on the manifest and the harness. | CI green. `lexical_arm` default false. Owner-scoped lexical test green if the flag ships; otherwise it rides forward. |
+| 6 | v1.5.0 minor | Tue 26 Jan 2027 | Mon 1 Feb 2027 | One. Depends on quantity rows. | CI green. Lookup accuracy does not drop vs the unrouted baseline. Router flag off if that file is missing. |
+| 7 | v1.6.0 minor | Tue 2 Feb 2027 | Mon 8 Feb 2027 | One. Depends on the harness and the fixed sweeps. | CI green. `vector_k` still 12 and the injection cap still 1080. |
+| 8 optional | v1.7.0 minor | Tue 9 Feb 2027 | Mon 15 Feb 2027 | One. Depends on sweeps, quantities, routing, and adaptive k. | Skip the tag if the item is still Maybe. If tagged: CI green, and the pass is not on the default prefetch. |
+| 9 optional | v1.8.0 minor | Tue 16 Feb 2027 | Mon 22 Feb 2027 | One. Depends only on the manifest. | CI green. `doc_tools` default off. Fixture test green, or the module rides forward. |
+| 10 optional | v1.9.0 then patches | Tue 23 Feb 2027 | Mon 1 Mar 2027 | Six, parallel. Depends on quantities and on the keyword router, not on each other. Curator does not wait on the other five models. | Each patch tags only with its own `docs/evals/` JSON. No JSON, no claim. GPU numbers stay `not run` if the T1000 has not been run. |
+| 11 optional | v1.10.0 | Tue 2 Mar 2027 | Wed 10 Mar 2027 | Four, parallel: throughput, poisoning, retention, re-embed. 10M is not in this tag. | CI green. Owner-isolation still green. Poisoning test green, or that guard rides forward. |
+| 11 optional | v1.10.1 | Thu 11 Mar 2027 | Wed 17 Mar 2027 | One, after v1.10.0. Harness only. | The 10M report exists, or this tag is not cut. The date is the harness, not a finished ingest. |
 
 Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the following working day, earlier by that sprint's working days (5, 5, 25, and 22).
 
 | If you skip | Core track through v1.6.0 | Last optional target |
 |---|---|---|
-| Nothing | Wed 10 Mar 2027 | v1.10.1 on Fri 28 May 2027 |
-| Sprint 8 only | unchanged | v1.10.1 moves earlier by 5 working days |
+| Nothing | Mon 8 Feb 2027 | v1.10.1 on Wed 17 Mar 2027 |
+| Sprint 8 only | unchanged | later sprints start 5 working days earlier |
 | Sprints 8 and 9 | unchanged | earlier by 10 working days |
-| Sprints 8–10 | unchanged | Sprint 11 starts Thu 11 Mar 2027 |
-| Sprints 8–11 | Wed 10 Mar 2027, and the train stops | — |
+| Sprints 8–10 | unchanged | Sprint 11 starts Tue 9 Feb 2027 |
+| Sprints 8–11 | Mon 8 Feb 2027, and the train stops | — |
 
 ## Sprint table
 
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
-| 0 | **v1.0.2** patch, target Fri 8 Jan 2027 | Installer, free CI, #118 and #127, docs pass, visualizer-page decision | A plugin you can install from a wheel, uninstall, and roll back to v1.0.1. The visualizer page is not broken. README matches the release. | Must-be-green list. Required checks on `main` are Ray's setting, not this tag's code. |
-| 1 | **v1.1.0** minor, target Wed 27 Jan 2027 | 1 manifest, 2 harness, 4 owner-isolation + CONTRIBUTING | Same default memory behavior. A manifest and doctor if they are green. | Must-be-green list. The CI jobs from Sprint 0 are not repeated here. |
-| 2 | **v1.2.0** minor, target Wed 3 Feb 2027 | Full data visualizer | A page that shows which modules are on and the memory rows those modules wrote. | Must-be-green list. |
-| 3 | **v1.2.1** patch, target Wed 10 Feb 2027 | 3 fixed retrieval sweeps | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. Unfinished arms ride forward. |
-| 4 | **v1.3.0** minor, target Wed 17 Feb 2027 | 5 typed quantities + SQL aggregate | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
-| 5 | **v1.4.0** minor, target Wed 24 Feb 2027 | 6 lexical arm + recency RRF | Opt-in lexical retrieval if it is green. Default off. | Must-be-green list. |
-| 6 | **v1.5.0** minor, target Wed 3 Mar 2027 | 7 question-type routing | Lookup stays on today's path when the router ships. | Must-be-green list. |
-| 7 | **v1.6.0** minor, target Wed 10 Mar 2027 | 8 adaptive k | An opt-in stop rule if the JSON exists. k=12 and the cap stay the default. | Must-be-green list. |
-| 8 optional | **v1.7.0** minor, target Wed 17 Mar 2027 | 9 cached query-time extraction, counting only | Nothing, unless the residue says to build it. | Skip the tag if the item is still Maybe. |
-| 9 optional | **v1.8.0** minor, target Wed 24 Mar 2027 | 10 docs-as-memory | Opt-in doc tools. Default off. | Must-be-green list. |
-| 10 optional | **v1.9.0** then patches, window ends Wed 28 Apr 2027 | 11 small models, one per patch; curator last | One opt-in local model at a time, each only with its JSON. | Must-be-green list. |
-| 11 optional | **v1.10.0** Fri 21 May 2027, **v1.10.1** Fri 28 May 2027 | 12 throughput, poisoning, re-embed, retention; 10M last | Safer deletes and a documented ingest profile. Not a 10M claim until v1.10.1, and that date does not include the ingest. | v1.10.0 must-be-green list. v1.10.1 only if the report exists. |
+| 0 | **v1.0.2** patch, target Tue 15 Dec 2026 | Six parallel lanes: installer, free CI, #118 and #127, docs, visualizer fix-or-flag, prefetch warm-up | A plugin you can install from a wheel and roll back to v1.0.1. The visualizer page is not broken. The first prefetch after a cold start is not an empty memory. | Must-be-green list. Required checks on `main` are Ray's setting. |
+| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Three parallel lanes: manifest, harness, isolation + CONTRIBUTING | Same default memory behavior. A manifest and doctor if they are green. | Must-be-green list. |
+| 2 | **v1.2.0** minor, target Mon 4 Jan 2027 | One lane. Depends on the manifest and the Sprint 0 page decision. | A page that shows which modules are on and the rows they wrote. | Must-be-green list. |
+| 3 | **v1.2.1** patch, target Mon 11 Jan 2027 | One lane. Depends on the harness. | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. |
+| 4 | **v1.3.0** minor, target Mon 18 Jan 2027 | One lane. Depends on the manifest and the harness. | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
+| 5 | **v1.4.0** minor, target Mon 25 Jan 2027 | One lane. Depends on the manifest and the harness. | Opt-in lexical retrieval. Default off. | Must-be-green list. |
+| 6 | **v1.5.0** minor, target Mon 1 Feb 2027 | One lane. Depends on quantity rows. | Lookup stays on today's path when the router ships. | Must-be-green list. |
+| 7 | **v1.6.0** minor, target Mon 8 Feb 2027 | One lane. Depends on the harness and the sweeps. | An opt-in stop rule if the JSON exists. k=12 and the cap stay the default. | Must-be-green list. |
+| 8 optional | **v1.7.0** minor, target Mon 15 Feb 2027 | One lane. Depends on sweeps, quantities, routing, and adaptive k. | Nothing, unless the residue says to build it. | Skip the tag if the item is still Maybe. |
+| 9 optional | **v1.8.0** minor, target Mon 22 Feb 2027 | One lane. Depends only on the manifest. | Opt-in doc tools. Default off. | Must-be-green list. |
+| 10 optional | **v1.9.0** then patches, target Mon 1 Mar 2027 | Six parallel lanes. Curator does not wait on the other models. | One opt-in local model at a time, each only with its JSON. | Must-be-green list. |
+| 11 optional | **v1.10.0** Wed 10 Mar 2027, **v1.10.1** Wed 17 Mar 2027 | Four parallel lanes, then the 10M harness alone. | Safer deletes and a documented ingest profile. Not a 10M claim until v1.10.1, and that date does not include the ingest. | v1.10.0 must-be-green list. v1.10.1 only if the report exists. |
 
 ## Summary
 
@@ -104,7 +105,8 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 | 0b | Free CI release jobs | 0 | Core | 1 spec day + 2 build days | A tag that installs, migrates, and rolls back. | Yes |
 | 0c | Land #118 and #127 nits | 0 | Core | 1 spec day + 2 build days | Turns with `$` can get a Turn vertex. Nits are unread. | Yes |
 | 0d | Docs pass | 0 | Core | 1 spec day + 2 build days | README matches v1.0.2. | Yes |
-| 0e | Visualizer page: fix or experimental flag | 0 | Core | 1 spec day + 2 build days | A release cannot ship a page that errors. | Yes |
+| 0e | Visualizer page: fix or experimental flag | 0 | Core | 1 spec day + 2 build days, parallel with the other Sprint 0 lanes | A release cannot ship a page that errors. | Yes |
+| 0f | Cold-start prefetch warm-up | 0 | Core | 1 spec day + 2 build days, parallel with the other Sprint 0 lanes | First question after launch is not an empty memory. Evidence is Ray's 1 Dec 2026 traces, not in the repo. | Yes |
 | 1 | Module manifest | 1 | Core | 1 spec day + 2 build days | Later modules stay flag-off. No benchmark delta by itself. | Yes |
 | V | Full data visualizer | 2 | Core | 1 spec day + 2 build days | Shows which modules are on and the rows they wrote. Not a MEM-8 accuracy move. | Yes |
 | 2 | Eval harness + landing gate | 1 | Core | 1 spec day + 2 build days | Makes every later exit number real. Includes the `_eval\b` fix. | Yes |
@@ -125,7 +127,9 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Core. Sprint 0. v1.0.2.** Status: Not started. Starts after the LongMemEval 500 wrap-up, not before.
 
-**Goal.** A patch a new user can install from a wheel, uninstall, and roll back to v1.0.1, without a broken visualizer page and without the known `$` Turn-vertex bug still open.
+**Goal.** A patch a new user can install from a wheel, uninstall, and roll back to v1.0.1, without a broken visualizer page, without a cold start that looks like amnesia, and without the known `$` Turn-vertex bug still open.
+
+**Lanes.** Six agents, six PRs, no dependency between them. Ray reviews up to 3 a day, so review is two working days (Thu 10 Dec and Fri 11 Dec). Buffer Mon 14 Dec. Tag Tue 15 Dec 2026.
 
 **Contents.**
 
@@ -134,6 +138,9 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 - Merge #118 (`cursor/fix-118-agtype-param-binding-b914` at `a34ae72` on origin, 2026-12-03) and the #127 review nits. The nits were not re-read for this roadmap. Do not invent them.
 - Docs pass: README quickstart, an honest feature list, and the roadmap link (the link is already in the README; the quickstart and the feature list are the rest).
 - Visualizer-page decision. The page errored because Hermes blocks `127.0.0.1` URL calls. Ship a minimal fix, or put the page behind a flag marked experimental. A release-ready app cannot ship a broken page. The full visualizer is item V, not this decision.
+- Cold-start prefetch warm-up. On Ray's machine, workspace traces from 1 December 2026 (not a file in this repo) showed the first `tiered_off` prefetches after a cold start at about 2.0–3.3 s, against the default `prefetch_timeout_s` of 2 (`config.py`). Those returned empty (`injected_chars=0`) and the answer was generated anyway. The same questions about 12 minutes later injected context in 0.13–0.49 s. Product fix, spec only, do not implement it in this docs change: warm the embedder and the DB connection at provider init or on first use, and add a test that the first prefetch after init returns context within the timeout when the rows are already stored. A timed-out prefetch should be logged or marked, not silently treated as "no memory." The four empty injections in MEM-8 may be this race or the landing-gate race. Do not merge those two causes without a trace that distinguishes them.
+
+**Must be green, in addition to the date-table line.** The warm-up test cites a log line or a status field for a forced timeout, and a passing first-prefetch-within-timeout case. The 2.0–3.3 s and 0.13–0.49 s figures stay attributed to Ray's 1 Dec 2026 traces until a test log in the repo replaces them.
 
 **Spec.** None yet. The CI audit in this file is the brief for the jobs. `scripts/release_gate.py` is the local version of the upgrade/rollback loop.
 
@@ -141,9 +148,9 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Exit.** The Sprint 0 must-be-green list, with the workflow file path and the test output cited. #118 is merged, not merely on its branch.
 
-**LOE.** Five items, each 1 spec day + 2 build days (estimate), plus five next-day reviews and one buffer day. 21 working days.
+**LOE.** Six parallel items, each 1 spec day + 2 build days (estimate). Wall clock is one lane, not six: 3 agent days + 2 review days + 1 buffer day. Tag Tue 15 Dec 2026.
 
-**ROI.** Someone can install v1.0.2 and not hit a dead visualizer or the `$` Turn gap. No MEM-8 accuracy change.
+**ROI.** Someone can install v1.0.2, roll back to v1.0.1, and not have the first question after launch look like amnesia. The cold-start times are Ray's 1 Dec 2026 traces, not a repo file. No finished LongMemEval score changes in this patch.
 
 **Verdict.** Yes.
 
@@ -183,7 +190,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **ROI.** Users can see the memory and which optional modules they turned on. Not one of the 49 MEM-8 multi-session misses.
 
-**Verdict.** Yes. Two build days cover that one page. Extra views ride to a later patch. The Wed 3 Feb 2027 tag still happens.
+**Verdict.** Yes. Two build days cover that one page. Extra views ride to a later patch. The Mon 4 Jan 2027 tag still happens. The Christmas skip is why a 5-working-day sprint that starts Wed 23 Dec ends the next calendar year.
 
 ### 2. Experiment harness and landing gate
 
@@ -365,7 +372,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 **Exit.** Per patch, a `docs/evals/` JSON with device, p50/p95, RSS, and the delta against the rule. Blank latency stays blank. Curator: delete the derived table, rerun, row count matches; deleting a source turn deletes its derived rows; prefetch does not call the curator.
 
-**LOE.** 1 spec day + 2 build days per model (estimate). Six of those if the curator ships too. GPU p95 is `not run` until a T1000 is actually run. That wait is not agent time, and it does not move the Wed 28 Apr 2027 end of the window. A patch without a JSON does not claim the model.
+**LOE.** 1 spec day + 2 build days per model (estimate). Six of those if the curator ships too. GPU p95 is `not run` until a T1000 is actually run. That wait is not agent time, and it does not move the Mon 1 Mar 2027 end of the window. A patch without a JSON does not claim the model.
 
 **ROI.** Residue after items 3, 5, 6, and 8. MEM-8 does not by itself justify five models.
 
@@ -373,7 +380,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 ### 12. Throughput, poisoning, retention, and the 10M-turn test
 
-**Optional. Sprint 11.** Status: Not started. The 10M-turn test is the last checkbox. v1.10.0 can ship without it. The Fri 28 May 2027 date is agent time for the harness. It is not a loaded 10M corpus. Ingest at that scale is DB-write bound and is outside the 2 build days.
+**Optional. Sprint 11.** Status: Not started. The 10M-turn test is the last checkbox. v1.10.0 can ship without it. The Wed 17 Mar 2027 date is agent time for the harness. It is not a loaded 10M corpus. Ingest at that scale is DB-write bound and is outside the 2 build days.
 
 **Goal.**
 
