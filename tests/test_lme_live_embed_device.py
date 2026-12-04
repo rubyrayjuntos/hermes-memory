@@ -252,3 +252,9 @@ def test_runbook_arm_c_builds_the_cache_on_gpu_then_shards_on_cpu():
     assert "--live-embed-device cpu" in book
     assert "8/8" in book
     json.dumps({})
+
+
+def test_runbook_builds_the_profile_cache_before_the_first_arm_that_reads_it():
+    book = (SCRIPTS.parent / "RUNBOOK.md").read_text()
+    section = book[book.index("## P. 8-question profiling run"):book.index("## 4. Ingest")]
+    assert section.index("lme_embed_cache.py") < section.index("--embed-cache artifacts/embed_cache")

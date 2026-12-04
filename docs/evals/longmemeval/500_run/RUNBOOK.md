@@ -108,10 +108,13 @@ docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
   -c "ALTER DATABASE hermes_memory_eval_lmeprof_c2 SET synchronous_commit = off;"
 ```
 
-Arms A and B, from `docs/evals/longmemeval/500_run` (already run once; skip
-if you only want arm C):
+Arms A and B (already run once; skip if you only want arm C). Arm B reads
+the embed cache, so build it first. This is the same single GPU process as
+step C1 below, and C1 only adds what is missing. From the repository root:
 
 ```bash
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH" \
+  --only docs/evals/longmemeval/500_run/profile_8_questions.json --device cuda
 cd docs/evals/longmemeval/500_run
 PROF="postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lmeprof"
 
