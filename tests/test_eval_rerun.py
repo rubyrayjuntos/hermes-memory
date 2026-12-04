@@ -253,6 +253,12 @@ def test_shadow_row_is_summary_and_hash_only():
 
 
 def test_gitignore_tracks_only_the_committed_artifact_exception():
+    gitignore = REPO / ".gitignore"
+    if not gitignore.is_file():
+        pytest.skip("release-gate snapshot does not include .gitignore")
+    text = gitignore.read_text()
+    assert "docs/evals/longmemeval/500_run/artifacts/**" in text
+    assert "!docs/evals/longmemeval/500_run/artifacts/committed/**" in text
     ignored = subprocess.run(
         [
             "git",
