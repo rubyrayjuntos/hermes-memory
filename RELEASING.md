@@ -17,7 +17,7 @@ The same command is safe locally. It reads check runs from GitHub (the `gh` logi
 ## What has to be true
 
 - The version sites in `VERSION_SITES` equal the tag minus the leading `v`. Historical text stays put: `--previous-tag` in `.github/workflows/ci.yml`, older `CHANGELOG.md` sections, and the "What v1.0.1 already does" example in `docs/superpowers/specs/2026-12-04-module-manifest-contract.md`.
-- The `## [<version>]` changelog section names every pull request merged since the previous semver tag. `--exclude-pr` is the explicit omission list, repeatable or comma-separated.
+- The `## [<version>]` changelog section names every pull request merged since the previous semver tag, except the pull request whose merge or squash commit is exactly the commit being released. The script prints that exemption. `--exclude-pr` is the explicit list for any other omission, repeatable or comma-separated.
 - These check runs are green on that commit: `ruff + mypy`, `property tests (py3.11)`, `property tests (py3.12)`, `integration (pgvector service)`, `wheel (clean venv)`, `schema (fresh AGE)`, `release gate (static)`. The GitHub Release job and the nightly ollama e2e are not gates.
 - `pytest tests/test_release_wording.py` passes.
 - The README names `hermes-memory-install` as the front door, and the pip pin is `git+https://github.com/rubyrayjuntos/hermes-memory@v<version>`.

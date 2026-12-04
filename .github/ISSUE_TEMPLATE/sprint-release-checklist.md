@@ -10,7 +10,7 @@ Run `python scripts/release_check.py --mode pre-tag --version <version>` (or the
 ## Seven checks
 
 - [ ] Version strings equal the tag minus the leading `v`
-- [ ] `CHANGELOG.md` has a `## [<version>]` section naming every pull request merged since the previous tag (an explicit `--exclude-pr` list is the only omission)
+- [ ] `CHANGELOG.md` has a `## [<version>]` section naming every pull request merged since the previous tag, except the pull request whose merge or squash commit is the release commit. Any other omission is an explicit `--exclude-pr`
 - [ ] Required check runs are green on that commit: `ruff + mypy`, `property tests (py3.11)`, `property tests (py3.12)`, `integration (pgvector service)`, `wheel (clean venv)`, `schema (fresh AGE)`, `release gate (static)`. The GitHub Release job and the nightly ollama e2e are not gates
 - [ ] `pytest tests/test_release_wording.py` passes
 - [ ] `README.md` names `hermes-memory-install` as the front door, and its pin equals the tag

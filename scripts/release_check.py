@@ -7,6 +7,10 @@ workflow_dispatch path and refuses when ``v<version>`` already exists.
 ``tag-push`` is the publish path: the tag must point at this commit and
 ``--tag-before`` must be the all-zero sha GitHub sends for a new tag.
 
+The pull request whose merge or squash commit is exactly the commit being
+released is exempt from the changelog list, and that exemption is printed.
+``--exclude-pr`` is only for other omissions.
+
 Historical text is not a version site: ``--previous-tag`` in ci.yml, older
 CHANGELOG sections, and the "What v1.0.1 already does" example in the module
 manifest contract.
@@ -290,21 +294,40 @@ def changelog_section(text: str, version: str) -> str | None:
     return rest[: nxt.start()] if nxt else rest
 
 
+def pull_request_number(subject: str) -> int | None:
+    """GitHub's squash subject ends in ``(#N)``. A merge subject starts with the PR."""
+    line = subject.strip()
+    merge = _MERGE_PR.match(line)
+    if merge:
+        return int(merge.group(1))
+    squash = _SQUASH_PR.search(line)
+    if squash:
+        return int(squash.group(1))
+    return None
+
+
 def merged_pull_requests(root: Path, previous: str, commit: str) -> list[int]:
     proc = _git(root, "log", "--format=%s", f"{previous}..{commit}")
     if proc.returncode != 0:
         raise RuntimeError("git log failed for the commits since the previous tag")
     numbers: set[int] = set()
     for subject in proc.stdout.splitlines():
-        line = subject.strip()
-        merge = _MERGE_PR.match(line)
-        if merge:
-            numbers.add(int(merge.group(1)))
-            continue
-        squash = _SQUASH_PR.search(line)
-        if squash:
-            numbers.add(int(squash.group(1)))
+        number = pull_request_number(subject)
+        if number is not None:
+            numbers.add(number)
     return sorted(numbers)
+
+
+def release_commit_pr(root: Path, commit: str) -> int | None:
+    """The PR whose merge or squash commit is exactly the commit being released.
+
+    That pull request is the release prep itself, so its changelog section cannot
+    name it. Other commits in the range are not exempt.
+    """
+    proc = _git(root, "log", "-1", "--format=%s", commit)
+    if proc.returncode != 0:
+        raise RuntimeError("git log failed for the release commit")
+    return pull_request_number(proc.stdout)
 
 
 def previous_tag(root: Path, version: str, explicit: str | None) -> str:
@@ -333,7 +356,14 @@ def previous_tag(root: Path, version: str, explicit: str | None) -> str:
     return best_name
 
 
-def check_changelog(root: Path, version: str, previous: str, commit: str, excluded: set[int]) -> list[str]:
+def check_changelog(
+    root: Path,
+    version: str,
+    previous: str,
+    commit: str,
+    excluded: set[int],
+    release_pr: int | None,
+) -> list[str]:
     path = root / "CHANGELOG.md"
     if not path.is_file():
         return ["changelog: CHANGELOG.md is missing"]
@@ -343,7 +373,9 @@ def check_changelog(root: Path, version: str, previous: str, commit: str, exclud
     missing = [
         number
         for number in merged_pull_requests(root, previous, commit)
-        if number not in excluded and re.search(rf"(?<!\d)#{number}(?!\d)", section) is None
+        if number not in excluded
+        and number != release_pr
+        and re.search(rf"(?<!\d)#{number}(?!\d)", section) is None
     ]
     return [f"changelog: missing pull request #{number}" for number in missing]
 
@@ -535,11 +567,19 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         slug = _github_repo(root, args.github_repo)
         previous = previous_tag(root, raw_version, args.previous_tag or None)
+        release_pr = release_commit_pr(root, commit)
+        if release_pr is not None:
+            print(f"exempt changelog: #{release_pr} is the release commit")
         sections = (
             ("versions", check_versions(root, raw_version)),
             ("defaults", check_defaults(root)),
             ("readme", check_readme_front_door(root, raw_version)),
-            ("changelog", check_changelog(root, raw_version, previous, commit, _exclude_prs(args.exclude_pr))),
+            (
+                "changelog",
+                check_changelog(
+                    root, raw_version, previous, commit, _exclude_prs(args.exclude_pr), release_pr
+                ),
+            ),
             ("checks", check_required_runs(fetch_check_runs(slug, commit))),
             ("wording", check_wording(root)),
             ("tag", check_tag(root, slug, raw_version, args.mode, commit, args.tag_before or None)),

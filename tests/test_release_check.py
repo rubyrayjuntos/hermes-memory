@@ -188,6 +188,11 @@ def build(tmp_path: Path, defect: str | None, *, extra_pr: bool = False) -> Path
         _write(repo / "FOLLOW", "follow\n")
         git(repo, "add", "FOLLOW")
         git(repo, "commit", "-m", "Follow-up (#8)")
+    # The commit being released is exempt. Keep #7 and #8 as earlier omissions.
+    if defect == "missing_pr" or extra_pr:
+        _write(repo / "RELEASE_PREP", "prep\n")
+        git(repo, "add", "RELEASE_PREP")
+        git(repo, "commit", "-m", f"release: prepare {VERSION} (#90)")
     if defect == "existing_tag":
         git(repo, "tag", f"v{VERSION}")
     return repo
@@ -313,6 +318,26 @@ def test_matching_fixture_passes(case, tmp_path, monkeypatch, capsys, checker):
     assert code == 0, out
     assert "FAIL" not in out
     assert f"v{VERSION}" not in git(repo, "tag", "--list")
+
+
+@pytest.mark.parametrize(
+    "subject",
+    (
+        "release: bump version strings and changelog to 1.2.3 (#9)",
+        "Merge pull request #9 from example/release-prep",
+    ),
+)
+def test_release_commit_pr_is_exempt(subject, tmp_path, monkeypatch, capsys, checker):
+    """The PR whose squash or merge commit is the release commit cannot name itself."""
+    repo = build(tmp_path, None)
+    _write(repo / "RELEASE", "release\n")
+    git(repo, "add", "RELEASE")
+    git(repo, "commit", "-m", subject)
+    install_github(monkeypatch, checker, red=False, remote_tag_sha=None)
+    code, out = invoke(checker, repo, monkeypatch, capsys, _argv(repo))
+    assert code == 0, out
+    assert "FAIL" not in out
+    assert "exempt changelog: #9 is the release commit" in out
 
 
 def test_excluded_pr_need_not_be_named(tmp_path, monkeypatch, capsys, checker):
