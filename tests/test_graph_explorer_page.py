@@ -10,8 +10,11 @@ flag, and it must not relax the guard.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from hermes_memory.graph_explorer_page import (
     DEFAULT_EXPLORER_URL,
@@ -73,9 +76,12 @@ def test_plugin_route_renders_the_notice_and_no_iframe_by_default():
     imports, so the page logic stays in that file. This runs that file with
     the SDK stubs and renders ``/graph-explorer``.
     """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on PATH (the static release gate uses os.defpath)")
     script = ROOT / "tests" / "render_graph_explorer_page.mjs"
     proc = subprocess.run(
-        ["node", str(script)],
+        [node, str(script)],
         cwd=ROOT,
         check=False,
         capture_output=True,
