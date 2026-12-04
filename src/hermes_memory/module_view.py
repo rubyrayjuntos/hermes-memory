@@ -1,119 +1,148 @@
-"""Read-only modules snapshot for the Sprint 2 visualizer.
+"""Read-only modules snapshot for the Sprint 2 visualizer (ROADMAP item V).
 
-Until Sprint 1 replaces ``load_manifest()`` with a real loader, this serves a
-checked-in fixture: one module on, one off. The page quotes ``resources`` and
-``data_exposure`` from that payload and does not invent them.
+The page reads ``modules/*/manifest.yaml`` through the Sprint 1 loader
+(:func:`hermes_memory.module_manifest.load_manifest`). ``resources`` and
+``data_exposure`` are quoted from each manifest as written, including
+``not measured yet``. Row counts come from the module's own ``table`` and
+only for modules that are on. Nothing here writes, disables, or deletes.
+
+``HERMES_MEMORY_MODULES_FIXTURE=1`` serves a labelled fixture (one module on,
+one off) for UI work without a manifest or a database.
 """
 from __future__ import annotations
 
+import logging
 import os
-from typing import Any
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Callable, Optional
 
-from .librarian_install import ManifestModule, load_manifest
+from .module_manifest import ManifestError, ModuleDeclaration, load_manifest
 
-# Synthetic fixture counts — not a live DB measurement. Labeled by source=fixture.
+log = logging.getLogger(__name__)
+
+NOT_MEASURED = "not measured yet"
+ROW_COUNT_SCOPE = "all owners"
+
+# Returns the row count for a module's table, or None when the table is absent.
+RowCounter = Callable[[ModuleDeclaration], Optional[int]]
+
+# Synthetic fixture: not a live measurement. Labelled by source="fixture".
 _FIXTURE_MODULES: tuple[dict[str, Any], ...] = (
     {
-        "name": "core",
+        "name": "fixture-on",
         "enabled": True,
-        "capability": "vector-recall",
+        "slot": "background",
+        "capability": "fixture",
+        "table": "fixture_on_note",
         "row_count": 12,
-        "resources": {
-            "ram": "not measured yet",
-            "vram": "not measured yet",
-            "cpu": "not measured yet",
-            "disk": "not measured yet",
-        },
-        "data_exposure": {
-            "leaves_machine": "none on the default path",
-            "notes": (
-                "In-process embeddings and rules stay on the machine. "
-                "Opt-in HYBRID_AGE_EMBED_URL or HYBRID_AGE_EXTRACT_URL sends "
-                "text to that URL. Bytes sent off the machine are not measured yet."
-            ),
-        },
+        "row_count_scope": ROW_COUNT_SCOPE,
+        "row_count_note": "synthetic fixture count",
+        "resources": {"ram": NOT_MEASURED, "vram": NOT_MEASURED, "cpu": NOT_MEASURED, "disk": NOT_MEASURED},
+        "external_inference": {"uses": "no", "which": "none"},
+        "data_exposure": {"leaves_machine": "none", "notes": "Fixture module. Bytes sent are not measured yet."},
     },
     {
-        "name": "reference_fixture",
+        "name": "fixture-off",
         "enabled": False,
-        "capability": "reference-module",
+        "slot": "background",
+        "capability": "fixture",
+        "table": "fixture_off_note",
         "row_count": None,
-        "resources": {
-            "ram": "not measured yet",
-            "vram": "not measured yet",
-            "cpu": "not measured yet",
-            "disk": "not measured yet",
-        },
-        "data_exposure": {
-            "leaves_machine": "none",
-            "notes": "Sprint 1 reference module; no rows while disabled.",
-        },
+        "row_count_scope": ROW_COUNT_SCOPE,
+        "row_count_note": "module is off",
+        "resources": {"ram": NOT_MEASURED, "vram": NOT_MEASURED, "cpu": NOT_MEASURED, "disk": NOT_MEASURED},
+        "external_inference": {"uses": "no", "which": "none"},
+        "data_exposure": {"leaves_machine": "none", "notes": "Fixture module; no rows while disabled."},
     },
 )
 
-_NOT_MEASURED = "not measured yet"
-
 
 def _force_fixture() -> bool:
-    return os.environ.get("HERMES_MEMORY_MODULES_FIXTURE", "").strip() in {
-        "1",
-        "true",
-        "yes",
-    }
+    return os.environ.get("HERMES_MEMORY_MODULES_FIXTURE", "").strip().lower() in {"1", "true", "yes"}
 
 
 def fixture_modules_snapshot() -> dict[str, Any]:
-    """Checked-in Sprint 2 fixture (one on, one off)."""
+    """Labelled fixture (one on, one off). Not live install state."""
     return {
         "source": "fixture",
-        "blocked_on": "sprint1-manifest-loader",
+        "errors": [],
         "modules": [dict(m) for m in _FIXTURE_MODULES],
     }
 
 
-def _live_module_payload(mod: ManifestModule) -> dict[str, Any]:
-    """Map today's ManifestModule (name/enabled) into the visualizer shape.
+def _row_count(module: ModuleDeclaration, row_counter: RowCounter | None) -> tuple[int | None, str]:
+    if not module.enabled:
+        return None, "module is off"
+    if row_counter is None:
+        return None, NOT_MEASURED
+    try:
+        count = row_counter(module)
+    except Exception:  # noqa: BLE001 - a broken count must not take the page down
+        log.warning("module row count failed for %s", module.name, exc_info=True)
+        return None, "count failed"
+    if count is None:
+        return None, f"drift: table {module.table} is missing"
+    return int(count), "rows in the module table"
 
-    Sprint 1 will enrich ManifestModule; until then live rows carry
-    ``not measured yet`` for resources / data_exposure and null row_count.
-    """
+
+def module_payload(module: ModuleDeclaration, row_counter: RowCounter | None = None) -> dict[str, Any]:
+    """Visualizer shape for one manifest module. Text fields are quoted, not rewritten."""
+    row_count, note = _row_count(module, row_counter)
     return {
-        "name": mod.name,
-        "enabled": bool(mod.enabled),
-        "capability": "not measured yet",
-        "row_count": None if not mod.enabled else None,
-        "resources": {
-            "ram": _NOT_MEASURED,
-            "vram": _NOT_MEASURED,
-            "cpu": _NOT_MEASURED,
-            "disk": _NOT_MEASURED,
-        },
-        "data_exposure": {
-            "leaves_machine": _NOT_MEASURED,
-            "notes": _NOT_MEASURED,
-        },
+        "name": module.name,
+        "enabled": bool(module.enabled),
+        "slot": module.slot,
+        "capability": module.capability,
+        "table": module.table,
+        "row_count": row_count,
+        "row_count_scope": ROW_COUNT_SCOPE,
+        "row_count_note": note,
+        "resources": asdict(module.resources),
+        "external_inference": asdict(module.external_inference),
+        "data_exposure": asdict(module.data_exposure),
     }
 
 
-def modules_snapshot() -> dict[str, Any]:
-    """Prefer a live manifest when it reports modules; else the fixture.
+def modules_snapshot(
+    *,
+    root: Path | None = None,
+    row_counter: RowCounter | None = None,
+) -> dict[str, Any]:
+    """Modules from the manifest, with row counts for enabled modules.
 
-    Set ``HERMES_MEMORY_MODULES_FIXTURE=1`` to force the fixture (tests).
+    ``root`` is the directory holding ``modules/`` (the repo or the bundled
+    wheel copy when omitted). A manifest that fails validation returns its
+    errors and no modules. It never falls back to fixture numbers.
     """
     if _force_fixture():
         return fixture_modules_snapshot()
     try:
-        manifest = load_manifest()
-        live = tuple(manifest.modules())
-    except Exception:  # noqa: BLE001 — visualizer stays up on loader errors
-        return fixture_modules_snapshot()
-    if not live:
-        return fixture_modules_snapshot()
+        manifest = load_manifest(root)
+    except ManifestError as exc:
+        return {"source": "manifest", "errors": list(exc.errors), "modules": []}
     return {
         "source": "manifest",
-        "blocked_on": None,
-        "modules": [_live_module_payload(m) for m in live],
+        "errors": [],
+        "modules": [module_payload(m, row_counter) for m in manifest.modules()],
     }
+
+
+def module_count_sql(table: str) -> str:
+    """Count query for a manifest table name. The loader already restricts names
+    to ``[a-z_][a-z0-9_]*``; this re-checks before quoting the identifier."""
+    if not table or not all(c.islower() or c.isdigit() or c == "_" for c in table) or table[0].isdigit():
+        raise ValueError("invalid module table name")
+    return f'SELECT count(*)::bigint FROM public."{table}"'
+
+
+async def acount_module_rows(conn: Any, module: ModuleDeclaration) -> int | None:
+    """Read-only row count on an asyncpg connection. ``None`` when the table is absent."""
+    present = await conn.fetchval("SELECT to_regclass($1)", f"public.{module.table}")
+    if present is None:
+        return None
+    value = await conn.fetchval(module_count_sql(module.table))
+    return int(value or 0)
 
 
 def enabled_module_panels(snapshot: dict[str, Any]) -> list[dict[str, Any]]:

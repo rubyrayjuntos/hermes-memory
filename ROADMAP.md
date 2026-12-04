@@ -265,11 +265,11 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### V. Full data visualizer
 
-**Core. Sprint 2.** Status: In progress (draft; blocked on Sprint 1 item 1). This is the page. Sprint 0 only decides whether the current page is fixed or marked experimental.
+**Core. Sprint 2.** Status: In review (#147). The page reads the Sprint 1 manifest (`source: "manifest"`). Exit tests: `tests/test_module_view.py` and the `*_eval` integration test `tests/test_module_view_rows.py`. This is the page. Sprint 0 only decides whether the current page is fixed or marked experimental.
 
 **Goal.** Read the manifest and show which modules are on, then the rows those modules wrote. No model call. Do not fetch `127.0.0.1` from inside Hermes if that is what Hermes blocks. Sprint 0 picks the transport. This item fills one page: module on/off, and a count of rows. The page also shows that module's `resources` and `data_exposure` text from the manifest. It does not hardcode them. Later modules add a panel when they land. A new 3D explorer is out of this item.
 
-**Spec.** [Sprint 2 modules visualizer](docs/superpowers/specs/2026-12-04-sprint2-modules-visualizer-design.md). Fixture-backed `GET /api/librarian/modules` + Graph Explorer Modules tab land first; live `source: "manifest"` waits on item 1. The docs-as-memory spec is a later graph, not this page.
+**Spec.** [Sprint 2 modules visualizer](docs/superpowers/specs/2026-12-04-sprint2-modules-visualizer-design.md). `GET /api/librarian/modules` reads `modules/*/manifest.yaml` through `hermes_memory.module_manifest.load_manifest` and counts rows in each enabled module's own table. The Graph Explorer Modules tab renders a panel only for enabled modules. The docs-as-memory spec is a later graph, not this page.
 
 **Depends on.** Item 1, and Sprint 0's page decision.
 

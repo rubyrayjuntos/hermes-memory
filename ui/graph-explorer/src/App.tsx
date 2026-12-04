@@ -52,14 +52,18 @@ interface Mutation { kind: string; claimId?: string; evidenceId?: string; at: st
 interface ModuleInfo {
   name: string;
   enabled: boolean;
+  slot: string;
   capability: string;
+  table: string;
   row_count: number | null;
+  row_count_note: string;
+  row_count_scope: string;
   resources: { ram: string; vram: string; cpu: string; disk: string };
   data_exposure: { leaves_machine: string; notes: string };
 }
 interface ModulesSnapshot {
   source: string;
-  blocked_on: string | null;
+  errors: string[];
   modules: ModuleInfo[];
 }
 
@@ -338,14 +342,18 @@ export default function App() {
     if (!res.ok) throw new Error('modules ' + res.status);
     const j = await res.json();
     const snap: ModulesSnapshot = {
-      source: String(j.source || 'fixture'),
-      blocked_on: j.blocked_on != null ? String(j.blocked_on) : null,
+      source: String(j.source || 'manifest'),
+      errors: Array.isArray(j.errors) ? j.errors.map((e: any) => String(e)) : [],
       modules: Array.isArray(j.modules)
         ? j.modules.map((m: any) => ({
             name: String(m.name),
             enabled: !!m.enabled,
+            slot: String(m.slot ?? ''),
             capability: String(m.capability || 'not measured yet'),
+            table: String(m.table ?? ''),
             row_count: m.row_count == null ? null : Number(m.row_count),
+            row_count_note: String(m.row_count_note ?? 'not measured yet'),
+            row_count_scope: String(m.row_count_scope ?? ''),
             resources: {
               ram: String(m.resources?.ram ?? 'not measured yet'),
               vram: String(m.resources?.vram ?? 'not measured yet'),
@@ -364,7 +372,7 @@ export default function App() {
     const off = snap.modules.length - on;
     setModulesMsg(
       `${snap.source} · ${on} on · ${off} disabled`
-      + (snap.blocked_on ? ` · blocked on ${snap.blocked_on}` : ''),
+      + (snap.errors.length ? ` · ${snap.errors.length} manifest error(s)` : ''),
     );
   }
 
@@ -1286,6 +1294,11 @@ export default function App() {
                 {modulesMsg}. Panels render only for enabled modules. Disable drops the panel and does not delete conversations.
                 {modulesSnap?.source === 'fixture' ? ' Fixture data — not live install state.' : ''}
               </div>
+              {(modulesSnap?.errors || []).length > 0 && (
+                <ul className="text-xs mono space-y-1" style={{ color: 'var(--muted)' }} data-manifest-errors="true">
+                  {(modulesSnap?.errors || []).map((e, i) => <li key={i}>{e}</li>)}
+                </ul>
+              )}
               <div className="grid gap-3">
                 {(modulesSnap?.modules || []).filter(m => m.enabled).map(m => (
                   <div key={m.name} className="hx-panel p-4" data-module={m.name} data-enabled="true">
@@ -1293,10 +1306,14 @@ export default function App() {
                       <h3 className="font-semibold text-sm tracking-[0.08em]" style={{ fontFamily: 'Cinzel' }}>
                         {m.name}
                       </h3>
-                      <span className="hx-chip mono">rows {m.row_count == null ? '—' : m.row_count}</span>
+                      <span className="hx-chip mono" title={m.row_count_scope}>
+                        rows {m.row_count == null ? m.row_count_note : m.row_count}
+                      </span>
                     </div>
                     <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
                       capability: <span className="mono">{m.capability}</span>
+                      {m.slot ? <> · slot: <span className="mono">{m.slot}</span></> : null}
+                      {m.table ? <> · table: <span className="mono">{m.table}</span></> : null}
                     </p>
                     <dl className="text-xs mt-3 grid sm:grid-cols-2 gap-2">
                       <div><dt style={{ color: 'var(--muted)' }}>ram</dt><dd className="mono">{m.resources.ram}</dd></div>

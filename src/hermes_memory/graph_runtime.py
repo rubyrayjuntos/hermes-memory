@@ -1098,13 +1098,26 @@ class Runtime:
         return self.loop.call(self.store.explorer_snapshot(owner, limit=limit))
 
     def modules(self) -> Dict[str, Any]:
-        """Read-only module flags + resources for the Sprint 2 visualizer.
+        """Read-only module flags, resources, and row counts for the visualizer.
 
-        Does not need the store. Fixture until Sprint 1's loader returns modules.
+        Flags and text come from ``modules/*/manifest.yaml``. Row counts are a
+        ``count(*)`` on each enabled module's own table. Nothing is written.
         """
         from .module_view import modules_snapshot
 
-        return modules_snapshot()
+        if self.pool is None:
+            return modules_snapshot()
+        return modules_snapshot(row_counter=self._module_row_count)
+
+    def _module_row_count(self, module: Any) -> Optional[int]:
+        return self.loop.call(self._amodule_row_count(module), timeout=5.0)
+
+    async def _amodule_row_count(self, module: Any) -> Optional[int]:
+        from .module_view import acount_module_rows
+
+        assert self.pool is not None
+        async with self.pool.acquire() as conn:
+            return await acount_module_rows(conn, module)
 
     def verify_readonly(self) -> Dict[str, Any]:
         """Read-only smoke for the pane badge. Does NOT run hermes-memory-verify

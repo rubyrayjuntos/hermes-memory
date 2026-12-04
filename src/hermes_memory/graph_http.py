@@ -97,7 +97,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._serve_explorer_asset(params.get("name") or "")
                 return
             if route == "modules":
-                # Fixture-backed and store-free; available even before RUNTIME.
+                # Manifest-backed; flags and text work before RUNTIME is up.
+                # Row counts need the runtime pool.
                 if rt is not None:
                     self._json(200, rt.modules())
                 else:
