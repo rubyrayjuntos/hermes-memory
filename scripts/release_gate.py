@@ -137,6 +137,7 @@ def _stage_source(repo: Path, destination: Path) -> None:
         "pyproject.toml", "setup.py", "hermes_build_info.py", "README.md",
         "RELEASE_CRITERIA.md", "CONTRIBUTING.md", "LICENSE", ".env.example",
         ".gitignore",
+        "RELEASE_CRITERIA.md", "RELEASING.md", "CONTRIBUTING.md", "LICENSE", ".env.example",
     }
     ignored = shutil.ignore_patterns(
         "__pycache__", "*.egg-info", ".env", ".env.local", ".venv", "node_modules",
