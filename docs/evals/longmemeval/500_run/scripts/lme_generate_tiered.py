@@ -22,20 +22,52 @@ owner.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import sys
 import time
 from pathlib import Path
 
+# Before hermes_memory imports the embedder. An empty string hides every GPU.
+if "--cpu-only" in sys.argv:
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    os.environ["LME_MACHINE"] = "CPU-only on T1000 host"
+
 import lme_paths
 
 lme_paths.ensure_import_paths()
+if str(lme_paths.REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
 from hermes_memory.config import load_config  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
+from hermes_memory.schema_guard import list_expected_versions  # noqa: E402
 
-from lme_openrouter_client import ANSWER_MODEL, Ledger, SpendCapHit, call_openrouter  # noqa: E402
+from lme_openrouter_client import (  # noqa: E402
+    ANSWER_MODEL,
+    Ledger,
+    SpendCapHit,
+    call_openrouter,
+    estimate_answer_usd,
+)
+from scripts.eval_answer_only import (  # noqa: E402
+    LANDING_SQL,
+    NOT_MEASURED,
+    apply_baseline,
+    count_memory_llm_calls,
+    assert_landing_ratio,
+    preflight_schema,
+    read_applied_versions,
+    reported_cost,
+)
+from scripts.eval_rerun import (  # noqa: E402
+    ResourceSampler,
+    publish_retrieval_trace,
+    wrap_phase,
+    write_committed,
+)
 
 DATASET_PATH = lme_paths.dataset_path()
 INGEST_CHECKPOINT = lme_paths.CHECKPOINT_PATH
@@ -79,10 +111,33 @@ def evidence_ground_truth(q: dict) -> tuple[set[str], list[tuple[str, str]]]:
     return evidence_sessions, evidence_turns
 
 
+def _turn_summary(turn_id: int, content: str) -> str:
+    return f"turn {turn_id}, {len(content or '')} characters"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--condition", required=True, choices=["tiered_off", "tiered_on"])
+    ap.add_argument("--cpu-only", action="store_true")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="manual or weekly live smoke, for example 30; omit for the full set")
     args = ap.parse_args()
+
+    def _run() -> None:
+        _generate(args)
+
+    wrap_phase(
+        "answer",
+        _run,
+        sampler=ResourceSampler(),
+        machine=os.environ.get("LME_MACHINE"),
+        cpu_only=args.cpu_only,
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"answer_resource_log_{args.condition}.json",
+        env=os.environ,
+    )
+
+
+def _generate(args) -> None:
     tiered_on = args.condition == "tiered_on"
 
     dataset = json.load(open(DATASET_PATH))
@@ -93,14 +148,36 @@ def main():
 
     done = load_trace(args.condition)
     remaining = [qid for qid in dataset_by_id if qid in ingested_qids and qid not in done]
+    if args.limit is not None:
+        remaining = remaining[:args.limit]
     not_yet_ingested = [qid for qid in dataset_by_id if qid not in ingested_qids]
     print(f"{args.condition}: {len(done)} done, {len(remaining)} remaining "
           f"(ingested so far), {len(not_yet_ingested)} not yet ingested", flush=True)
 
     ledger = Ledger("main_three", cap_usd=15.0)
-    provider = HybridAgeMemoryProvider(config=load_config())
+    cfg = load_config()
+    preflight_schema(
+        cfg.dsn,
+        read_versions=read_applied_versions,
+        expected=list_expected_versions(),
+    )
+    apply_baseline(cfg)
+    memory_calls = count_memory_llm_calls(cfg, lambda: None)
+    cfg.tiered_injection = tiered_on
+    provider = HybridAgeMemoryProvider(config=cfg)
     provider.config.queue_maxsize = 4096
     provider.config.tiered_injection = tiered_on
+
+    async def _counts():
+        async with provider.pool.acquire() as conn:
+            row = await conn.fetchrow(LANDING_SQL)
+            return int(row["landed"]), int(row["landable"])
+
+    landed, landable = provider._run(_counts(), timeout=30)
+    print(f"landing gate: landed={landed} landable={landable}; vertex fraction: {NOT_MEASURED}", flush=True)
+    assert_landing_ratio(landed, landable)
+    published = []
+    metrics = []
 
     for qid in remaining:
         q = dataset_by_id[qid]
@@ -112,8 +189,9 @@ def main():
         injected = provider.prefetch(q["question"], session_id=f"{owner}:gen:q")
         lookup_latency_s = time.monotonic() - t0
 
-        turn_ids = [int(m) for m in SPAN_ID_RE.findall(injected)]
+        turn_ids = [int(m) for m in SPAN_ID_RE.findall(injected or "")]
         session_ids_hit, turn_contents_hit = set(), []
+        trace_ids, trace_hashes, trace_summaries = [], [], []
         if turn_ids:
             async def _fetch():
                 async with provider.pool.acquire() as conn:
@@ -126,7 +204,11 @@ def main():
                 sid = row["session_id"]
                 stripped = sid.split(":", 1)[1] if ":" in sid else sid
                 session_ids_hit.add(stripped)
-                turn_contents_hit.append((stripped, (row["content"] or "")[:120]))
+                content = row["content"] or ""
+                turn_contents_hit.append((stripped, content[:120]))
+                trace_ids.append(int(row["id"]))
+                trace_hashes.append(hashlib.sha256(content.encode()).hexdigest())
+                trace_summaries.append(_turn_summary(int(row["id"]), content))
 
         evidence_sessions, evidence_turns = evidence_ground_truth(q)
         session_recall = (
@@ -140,21 +222,28 @@ def main():
         )
 
         prompt = HISTORY_TEMPLATE.format(injected, q["question_date"], q["question"])
-        est_cost = len(prompt) / 4 / 1e6 * 2.0 + GEN_LENGTH / 1e6 * 10.0
+        est_cost = estimate_answer_usd(len(prompt), GEN_LENGTH)
         try:
             ledger.check_room(est_cost)
         except SpendCapHit as e:
             print(f"SPEND CAP HIT, stopping cleanly: {e}")
             break
         result = call_openrouter(ANSWER_MODEL, prompt, GEN_LENGTH)
-        actual_cost = (result["prompt_tokens"] * 2.0 + result["completion_tokens"] * 10.0) / 1e6
-        ledger.record(actual_cost, {"question_id": qid, "condition": args.condition})
+        cost = reported_cost(result)
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": args.condition})
+        if trace_ids:
+            published.append(publish_retrieval_trace({
+                "question_id": qid,
+                "turn_ids": trace_ids,
+                "turn_hashes": trace_hashes,
+                "summaries": trace_summaries,
+            }))
 
         row = {
             "question_id": qid, "condition": args.condition, "model": ANSWER_MODEL,
             "temperature": 0.0, "max_tokens": GEN_LENGTH,
             "hypothesis": result["content"], "prompt_tokens": result["prompt_tokens"],
-            "completion_tokens": result["completion_tokens"], "cost_usd": actual_cost,
+            "completion_tokens": result["completion_tokens"], "cost_usd": cost,
             "lookup_latency_s": lookup_latency_s,
             "injected_chars": len(injected),
             "injected_tokens_est": len(injected) / 4,
@@ -166,10 +255,25 @@ def main():
             "evidence_turn_recall": turn_recall,
         }
         append_trace(args.condition, row)
+        metrics.append({
+            "question_id": qid,
+            "condition": args.condition,
+            "prompt_tokens": result["prompt_tokens"],
+            "completion_tokens": result["completion_tokens"],
+            "lookup_latency_s": lookup_latency_s,
+            "cost_usd": cost,
+            "evidence_session_recall": session_recall,
+            "evidence_turn_recall": turn_recall,
+            "llm_calls_made": memory_calls,
+        })
         print(f"  {qid}: lookup {lookup_latency_s*1000:.0f}ms, inj {len(injected)}c, "
               f"sess_recall={session_recall}, turn_recall={turn_recall}, "
-              f"${actual_cost:.4f} (ledger ${ledger.total_usd:.4f})", flush=True)
+              f"cost={cost} (ledger ${ledger.total_usd:.4f})", flush=True)
 
+    if published:
+        write_committed(lme_paths.ARTIFACT_DIR, "retrieval_traces", {"traces": published})
+    if metrics:
+        write_committed(lme_paths.ARTIFACT_DIR, "per_question_metrics", {"questions": metrics})
     provider.shutdown()
     if not_yet_ingested:
         print(f"NOTE: {len(not_yet_ingested)} questions not yet ingested, "

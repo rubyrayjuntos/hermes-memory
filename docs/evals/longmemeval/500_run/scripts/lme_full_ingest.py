@@ -14,18 +14,33 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 
+# Before hermes_memory imports the embedder. An empty string hides every GPU.
+if "--cpu-only" in sys.argv:
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    os.environ["LME_MACHINE"] = "CPU-only on T1000 host"
+
 import lme_paths
 
 lme_paths.ensure_import_paths()
+if str(lme_paths.REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
 from hermes_memory.config import load_config  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
 from hermes_memory.turn_filter import _is_noise  # noqa: E402
+from scripts.eval_answer_only import apply_baseline, validate_harness_dsn  # noqa: E402
+from scripts.eval_rerun import (  # noqa: E402
+    ResourceSampler,
+    publish_checkpoint,
+    wrap_phase,
+    write_committed,
+)
 
 DATASET_PATH = lme_paths.dataset_path()
 CHECKPOINT_PATH = lme_paths.CHECKPOINT_PATH
@@ -203,12 +218,32 @@ def feed_question(
 
 
 def main() -> None:
+    cpu_only = "--cpu-only" in sys.argv[1:]
+
+    def _run() -> None:
+        _ingest()
+
+    wrap_phase(
+        "ingest",
+        _run,
+        sampler=ResourceSampler(),
+        machine=os.environ.get("LME_MACHINE"),
+        cpu_only=cpu_only,
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / "ingest_resource_log.json",
+        env=os.environ,
+    )
+
+
+def _ingest() -> None:
     dataset = json.loads(DATASET_PATH.read_text())
     ckpt = load_checkpoint()
     done = ckpt["done"]
     owner_map = ckpt["owner_map"]
 
-    provider = HybridAgeMemoryProvider(config=load_config())
+    cfg = load_config()
+    validate_harness_dsn(cfg.dsn)
+    apply_baseline(cfg)
+    provider = HybridAgeMemoryProvider(config=cfg)
     provider.config.queue_maxsize = 4096
     # initialize() re-resolves _agent_identity each call -- same shared
     # embedder/pool, fresh owner per question for isolation.
@@ -293,6 +328,11 @@ def main() -> None:
         )
 
     provider.shutdown()
+    write_committed(
+        lme_paths.ARTIFACT_DIR,
+        "ingest_checkpoint",
+        publish_checkpoint(load_checkpoint()),
+    )
     print("INGEST COMPLETE: all 500 questions landed.")
 
 

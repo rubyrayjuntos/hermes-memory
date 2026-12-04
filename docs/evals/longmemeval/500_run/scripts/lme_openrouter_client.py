@@ -76,10 +76,21 @@ class Ledger:
         self._save()
 
 
+def estimate_answer_usd(prompt_chars: int, max_output_tokens: int) -> float:
+    """Spend-cap estimate only. Not a measured cost and not written to artifacts."""
+    return prompt_chars / 4 / 1e6 * 2.0 + max_output_tokens / 1e6 * 10.0
+
+
+def estimate_judge_usd(prompt_chars: int) -> float:
+    """Spend-cap estimate only. Not a measured cost and not written to artifacts."""
+    return prompt_chars / 4 / 1e6 * 2.5 + 10 / 1e6 * 10.0
+
+
 def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float = 0.0,
                      retries: int = 5) -> dict:
     """One chat completion call. Returns dict with content, prompt_tokens,
-    completion_tokens, elapsed_s. Raises on persistent failure."""
+    completion_tokens, elapsed_s, and cost when the API sends one.
+    Raises on persistent failure. Does not log the API key."""
     api_key = os.environ["OPENROUTER_API_KEY"]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     body = {
@@ -100,13 +111,18 @@ def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float
             data = resp.json()
             elapsed = time.monotonic() - t0
             choice = data["choices"][0]
-            usage = data.get("usage", {})
+            usage = data.get("usage") or {}
+            cost = usage.get("cost")
+            if cost is None and isinstance(data.get("cost"), (int, float)):
+                cost = data.get("cost")
             return {
                 "content": choice["message"]["content"].strip(),
                 "prompt_tokens": usage.get("prompt_tokens", 0),
                 "completion_tokens": usage.get("completion_tokens", 0),
                 "elapsed_s": elapsed,
                 "model": data.get("model", model),
+                "usage": usage,
+                "cost": cost,
             }
         except Exception as e:
             last_exc = e

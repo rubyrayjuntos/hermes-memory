@@ -227,7 +227,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 2. Experiment harness and landing gate
 
-**Core. Sprint 1.** Status: Not started.
+**Core. Sprint 1.** Status: Harness in review. Accessibility numbers are not measured yet.
 
 **Goal.** Answer-only re-runs on a database the real migrations already built. Before any answer-model call, refuse unless landed/landable embeddings are at least 98% (Ray's bar; see Open decisions). Record per answer: tokens, latency, and cost when the API returns it; otherwise dollars are `unknown`. Also record the accessibility and efficiency metrics in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md). Modest-hardware performance is a release metric starting with that plan. A metric the run did not collect is `not measured yet`, not a guessed number. The first configuration is the zero-extra-LLM-calls baseline. Later arms enable one optional module at a time. The CI smoke that runs on every PR is a fixture with no hosted model (see Release engineering). A live ~30-question smoke is weekly or manual, not every push.
 

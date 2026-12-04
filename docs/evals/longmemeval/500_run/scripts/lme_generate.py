@@ -27,19 +27,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
-from pathlib import Path
 
 import lme_paths
 
 lme_paths.ensure_import_paths()
+if str(lme_paths.REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
 from lme_openrouter_client import (  # noqa: E402
     ANSWER_MODEL,
     Ledger,
     SpendCapHit,
     call_openrouter,
+    estimate_answer_usd,
 )
+from scripts.eval_answer_only import NOT_MEASURED, reported_cost  # noqa: E402
+from scripts.eval_rerun import ResourceSampler, wrap_phase  # noqa: E402
 
 DATASET_PATH = lme_paths.dataset_path()
 SUBSET_50_PATH = lme_paths.SUBSET_50_PATH
@@ -89,81 +94,99 @@ def build_full_context_prompt(q: dict) -> str:
     return HISTORY_TEMPLATE.format(history_string, q["question_date"], q["question"])
 
 
-def run_no_memory(ledger: Ledger, question_ids: list[str] | None, dataset_by_id: dict):
+def run_no_memory(ledger: Ledger, question_ids: list[str] | None, dataset_by_id: dict, limit: int | None):
     done = load_trace("no_memory")
     targets = question_ids or list(dataset_by_id.keys())
     remaining = [qid for qid in targets if qid not in done]
+    if limit is not None:
+        remaining = remaining[:limit]
     print(f"no_memory: {len(done)} done, {len(remaining)} remaining", flush=True)
     for qid in remaining:
         q = dataset_by_id[qid]
         prompt = NO_RETRIEVAL_TEMPLATE.format(q["question"])
-        est_cost = len(prompt) / 4 / 1e6 * 2.0 + GEN_LENGTH / 1e6 * 10.0
+        est_cost = estimate_answer_usd(len(prompt), GEN_LENGTH)
         try:
             ledger.check_room(est_cost)
         except SpendCapHit as e:
             print(f"SPEND CAP HIT, stopping cleanly: {e}")
             return
         result = call_openrouter(ANSWER_MODEL, prompt, GEN_LENGTH)
-        actual_cost = (result["prompt_tokens"] * 2.0 + result["completion_tokens"] * 10.0) / 1e6
-        ledger.record(actual_cost, {"question_id": qid, "condition": "no_memory"})
+        cost = reported_cost(result)
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": "no_memory"})
         row = {
             "question_id": qid, "condition": "no_memory", "model": ANSWER_MODEL,
             "temperature": 0.0, "max_tokens": GEN_LENGTH,
             "hypothesis": result["content"], "prompt_tokens": result["prompt_tokens"],
-            "completion_tokens": result["completion_tokens"], "cost_usd": actual_cost,
+            "completion_tokens": result["completion_tokens"], "latency_s": result["elapsed_s"],
+            "cost_usd": cost,
         }
         append_trace("no_memory", row)
         print(f"  {qid}: {result['prompt_tokens']}pt/{result['completion_tokens']}ct "
-              f"${actual_cost:.4f} (ledger total ${ledger.total_usd:.4f})", flush=True)
+              f"cost={cost} (ledger total ${ledger.total_usd:.4f})", flush=True)
 
 
-def run_full_context(ledger: Ledger, subset_ids: list[str], dataset_by_id: dict):
+def run_full_context(ledger: Ledger, subset_ids: list[str], dataset_by_id: dict, limit: int | None):
     done = load_trace("full_context")
     remaining = [qid for qid in subset_ids if qid not in done]
+    if limit is not None:
+        remaining = remaining[:limit]
     print(f"full_context: {len(done)} done, {len(remaining)} remaining (of 50-subset)", flush=True)
     for qid in remaining:
         q = dataset_by_id[qid]
         prompt = build_full_context_prompt(q)
-        est_input_tok = len(prompt) / 4
-        est_cost = est_input_tok / 1e6 * 2.0 + GEN_LENGTH / 1e6 * 10.0
+        est_cost = estimate_answer_usd(len(prompt), GEN_LENGTH)
         try:
             ledger.check_room(est_cost)
         except SpendCapHit as e:
             print(f"SPEND CAP HIT, stopping cleanly: {e}")
             return
         result = call_openrouter(ANSWER_MODEL, prompt, GEN_LENGTH)
-        actual_cost = (result["prompt_tokens"] * 2.0 + result["completion_tokens"] * 10.0) / 1e6
-        ledger.record(actual_cost, {"question_id": qid, "condition": "full_context"})
+        cost = reported_cost(result)
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": "full_context"})
         row = {
             "question_id": qid, "condition": "full_context", "model": ANSWER_MODEL,
             "temperature": 0.0, "max_tokens": GEN_LENGTH,
             "hypothesis": result["content"], "prompt_tokens": result["prompt_tokens"],
-            "completion_tokens": result["completion_tokens"], "cost_usd": actual_cost,
+            "completion_tokens": result["completion_tokens"], "latency_s": result["elapsed_s"],
+            "cost_usd": cost,
         }
         append_trace("full_context", row)
         print(f"  {qid}: {result['prompt_tokens']}pt/{result['completion_tokens']}ct "
-              f"${actual_cost:.4f} (ledger total ${ledger.total_usd:.4f})", flush=True)
+              f"cost={cost} (ledger total ${ledger.total_usd:.4f})", flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--condition", required=True,
                      choices=["no_memory", "full_context", "tiered_off", "tiered_on"])
+    ap.add_argument("--cpu-only", action="store_true")
+    ap.add_argument("--limit", type=int, default=None)
     args = ap.parse_args()
 
-    dataset = load_dataset()
-    dataset_by_id = {q["question_id"]: q for q in dataset}
+    def _run() -> None:
+        dataset = load_dataset()
+        dataset_by_id = {q["question_id"]: q for q in dataset}
 
-    if args.condition == "no_memory":
-        ledger = Ledger("main_three", cap_usd=15.0)
-        run_no_memory(ledger, None, dataset_by_id)
-    elif args.condition == "full_context":
-        subset = json.load(open(SUBSET_50_PATH))["question_ids"]
-        ledger = Ledger("full_context", cap_usd=12.0)
-        run_full_context(ledger, subset, dataset_by_id)
-    else:
-        print(f"{args.condition}: use lme_generate_tiered.py instead (needs the memory provider)")
-        sys.exit(1)
+        if args.condition == "no_memory":
+            ledger = Ledger("main_three", cap_usd=15.0)
+            run_no_memory(ledger, None, dataset_by_id, args.limit)
+        elif args.condition == "full_context":
+            subset = json.load(open(SUBSET_50_PATH))["question_ids"]
+            ledger = Ledger("full_context", cap_usd=12.0)
+            run_full_context(ledger, subset, dataset_by_id, args.limit)
+        else:
+            print(f"{args.condition}: use lme_generate_tiered.py instead (needs the memory provider)")
+            sys.exit(1)
+
+    wrap_phase(
+        "answer",
+        _run,
+        sampler=ResourceSampler(),
+        machine=os.environ.get("LME_MACHINE"),
+        cpu_only=args.cpu_only,
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"answer_resource_log_{args.condition}.json",
+        env=os.environ,
+    )
 
 
 if __name__ == "__main__":

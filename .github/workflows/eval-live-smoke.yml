@@ -1,0 +1,27 @@
+# The every-PR smoke is tests/test_eval_answer_only.py, already collected
+# by CI (`pytest -m "not integration"`). It uses a fixture and no hosted
+# model. This workflow is the weekly and manual slot. It does not call a
+# hosted model. The ~30-question live command is the LongMemEval runbook.
+name: eval live smoke
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 16 * * 1"
+
+jobs:
+  fixture-smoke:
+    name: fixture smoke (no hosted model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Fixture smoke
+        run: pytest -q tests/test_eval_answer_only.py tests/test_eval_rerun.py tests/test_eval_memory.py
+      - name: Live entrypoint stays offline in CI
+        run: python scripts/eval_live_smoke.py --live

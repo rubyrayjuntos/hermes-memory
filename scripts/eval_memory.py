@@ -16,8 +16,10 @@ questions in a new session and measures what ``prefetch`` injects:
   provider, measure rows persisted after outbox replay
 
 Synthetic and English-only by design; invented entity names so no built-in taxonomy
-can help. Run only against a disposable database (the DSN must name a *_eval* or
-hermes_release_gate_* database). Never point it at the installed or dev database.
+can help. Run only against a disposable database whose name has ``eval`` as its
+own segment (``hermes_memory_eval_longmemeval_500`` qualifies) or a
+``hermes_release_gate_*`` database. Ports 5450 and 5452 are refused.
+``hermes_memory`` and ``hermes_memory_installed`` are refused.
 """
 
 from __future__ import annotations
@@ -31,6 +33,13 @@ import statistics
 import sys
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts.eval_answer_only import database_name, dsn_port, validate_harness_dsn
 
 SYLL = ["quar", "vel", "mir", "tax", "zon", "bren", "kal", "ost", "fen", "gry", "pell", "orin", "shad", "wex", "dur", "lim"]
 PEOPLE_FIRST = ["Mara", "Tobin", "Ilse", "Desmond", "Priya", "Okon", "Renata", "Hal", "Sunita", "Anders", "Yuki", "Felix"]
@@ -111,10 +120,21 @@ def pct(values, q):
 
 
 def _validate_eval_dsn(dsn: str) -> None:
-    if ":5450" in dsn or re.search(r"(?:^|\s)port\s*=\s*5450(?:\s|$)", dsn):
-        raise SystemExit("refusing: port 5450 is out of scope")
-    if not re.search(r"(_eval\b|hermes_release_gate_)", dsn):
-        raise SystemExit("refusing: DSN must name an *_eval or hermes_release_gate_* database")
+    """Accept an ``_eval`` segment. The old ``_eval\\b`` pattern does not.
+
+    ``hermes_release_gate_*`` stays legal for this older script. The
+    answer-only harness does not allow it. Ports 5450 and 5452 are refused.
+    """
+    port = dsn_port(dsn)
+    if port in (5450, 5452):
+        raise SystemExit(f"refusing: port {port} is out of scope")
+    try:
+        validate_harness_dsn(dsn)
+    except SystemExit:
+        name = database_name(dsn)
+        if name.startswith("hermes_release_gate_"):
+            return
+        raise
 
 
 PROBE_CITIES = ("NYC", "Reykjavik", "NYC")  # not in CITIES planted corpus

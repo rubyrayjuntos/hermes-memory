@@ -23,7 +23,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Ruff
-        run: ruff check src tests scripts/ci_schema_rehearsal.py scripts/ci_wheel_install.py scripts/branch_cleanup.py
+        run: ruff check src tests scripts/ci_schema_rehearsal.py scripts/ci_wheel_install.py scripts/eval_answer_only.py scripts/eval_rerun.py scripts/eval_live_smoke.py scripts/eval_memory.py scripts/branch_cleanup.py
       - name: Write-path log ban
         run: |
           # Live write modules: Exception handlers must not hide at debug.

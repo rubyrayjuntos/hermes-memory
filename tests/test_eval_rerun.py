@@ -1,0 +1,249 @@
+"""Re-run prep: resource sampler, CPU-only switch, committed artifacts.
+
+These tests do not ingest LongMemEval and do not call a hosted model.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from scripts.eval_answer_only import NOT_MEASURED
+from scripts.eval_rerun import (
+    COMMITTED_KINDS,
+    ResourceSampler,
+    apply_cpu_only,
+    publish_checkpoint,
+    publish_retrieval_trace,
+    read_proc_peak_rss,
+    shadow_row,
+    wrap_phase,
+    write_committed,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+RUN = REPO / "docs" / "evals" / "longmemeval" / "500_run"
+
+
+def test_sampler_tracks_peak_rss_and_leaves_vram_unmeasured_without_nvidia():
+    readings = iter([100, 250, 180])
+    sampler = ResourceSampler(rss_reader=lambda: next(readings), vram_reader=lambda: NOT_MEASURED)
+    sampler.sample()
+    sampler.sample()
+    sampler.sample()
+    report = sampler.report()
+    assert report["peak_ram"] == 250
+    assert report["peak_vram"] == NOT_MEASURED
+
+
+def test_sampler_tracks_peak_vram_when_the_reader_returns_numbers():
+    readings = iter([10, 40])
+    sampler = ResourceSampler(rss_reader=lambda: 5, vram_reader=lambda: next(readings))
+    sampler.sample()
+    sampler.sample()
+    assert sampler.report()["peak_vram"] == 40
+    assert sampler.report()["peak_ram"] == 5
+
+
+def test_proc_peak_rss_is_measured_on_linux_and_unmeasured_without_proc(monkeypatch, tmp_path):
+    if Path("/proc/self/status").is_file():
+        value = read_proc_peak_rss()
+        assert isinstance(value, int) and value > 0
+    missing = tmp_path / "no-such-status"
+    monkeypatch.setattr("scripts.eval_rerun._PROC_STATUS", missing)
+    assert read_proc_peak_rss() == NOT_MEASURED
+
+
+def test_cpu_only_switch_hides_cuda_and_names_the_arm():
+    env = apply_cpu_only({"CUDA_VISIBLE_DEVICES": "0", "PATH": "/usr/bin"})
+    assert env["CUDA_VISIBLE_DEVICES"] == ""
+    assert env["LME_MACHINE"] == "CPU-only on T1000 host"
+    assert env["PATH"] == "/usr/bin"
+
+
+def test_wrap_phase_samples_around_the_work_and_writes_a_resource_log(tmp_path):
+    seen = []
+    sampler = ResourceSampler(rss_reader=lambda: 12, vram_reader=lambda: NOT_MEASURED)
+    log_path = tmp_path / "resource_log.json"
+
+    def work():
+        seen.append("ran")
+        return "ok"
+
+    result, report = wrap_phase(
+        "ingest",
+        work,
+        sampler=sampler,
+        machine="Ray's Quadro T1000 4 GB",
+        cpu_only=False,
+        log_path=log_path,
+    )
+    assert result == "ok"
+    assert seen == ["ran"]
+    assert report["phase"] == "ingest"
+    assert report["peak_ram"] == 12
+    assert report["peak_vram"] == NOT_MEASURED
+    assert report["machine"] == "Ray's Quadro T1000 4 GB"
+    saved = json.loads(log_path.read_text())
+    assert saved["phase"] == "ingest"
+
+
+def test_wrap_phase_cpu_only_sets_the_env_it_is_given():
+    env = {"CUDA_VISIBLE_DEVICES": "0"}
+    sampler = ResourceSampler(rss_reader=lambda: 1, vram_reader=lambda: NOT_MEASURED)
+    _result, report = wrap_phase(
+        "answer",
+        lambda: None,
+        sampler=sampler,
+        machine="Ray's Quadro T1000 4 GB",
+        cpu_only=True,
+        log_path=None,
+        env=env,
+    )
+    assert env["CUDA_VISIBLE_DEVICES"] == ""
+    assert report["machine"] == "CPU-only on T1000 host"
+    assert report["cpu_only"] is True
+
+
+def test_committed_set_rejects_raw_haystack_and_writes_the_allowed_kinds(tmp_path):
+    with pytest.raises(ValueError, match="raw"):
+        publish_retrieval_trace(
+            {
+                "question_id": "q1",
+                "turn_ids": [1],
+                "turn_hashes": ["ab" * 32],
+                "summaries": ["a short summary"],
+                "content": "raw haystack turn",
+            }
+        )
+    trace = publish_retrieval_trace(
+        {
+            "question_id": "q1",
+            "turn_ids": [1, 2],
+            "turn_hashes": ["ab" * 32, "cd" * 32],
+            "summaries": ["owner lives in the city", "the review moved"],
+        }
+    )
+    assert set(trace) == {"question_id", "turn_ids", "turn_hashes", "summaries"}
+    path = write_committed(tmp_path, "retrieval_traces", {"traces": [trace]})
+    assert path == tmp_path / "committed" / "retrieval_traces.json"
+    assert json.loads(path.read_text())["traces"][0]["turn_ids"] == [1, 2]
+    with pytest.raises(ValueError, match="kind"):
+        write_committed(tmp_path, "full_text", {"traces": []})
+    assert set(COMMITTED_KINDS) == {
+        "judgments",
+        "per_question_metrics",
+        "retrieval_traces",
+        "ingest_checkpoint",
+        "resource_log",
+    }
+
+
+def test_checkpoint_metadata_rejects_turn_text():
+    clean = publish_checkpoint(
+        {
+            "done": {
+                "q1": {
+                    "order": 1,
+                    "owner": "lme500_q001_q1",
+                    "n_turns": 4,
+                    "fed": 4,
+                    "seconds": 1.5,
+                    "owner_landed_count": 4,
+                }
+            },
+            "owner_map": {"q1": "lme500_q001_q1"},
+        }
+    )
+    assert clean["done"]["q1"]["n_turns"] == 4
+    with pytest.raises(ValueError, match="raw"):
+        publish_checkpoint({"done": {"q1": {"content": "raw haystack turn"}}})
+
+
+def test_shadow_row_is_summary_and_hash_only():
+    row = shadow_row(summary="count of visits", content_hash="ab" * 32, turn_id=7)
+    assert row == {
+        "turn_id": 7,
+        "summary": "count of visits",
+        "content_hash": "ab" * 32,
+    }
+    with pytest.raises(TypeError):
+        shadow_row(
+            summary="count of visits",
+            content_hash="ab" * 32,
+            turn_id=7,
+            content="raw haystack turn",
+        )
+    with pytest.raises(ValueError, match="summary"):
+        shadow_row(summary="x" * 281, content_hash="ab" * 32, turn_id=7)
+
+
+def test_gitignore_tracks_only_the_committed_artifact_exception():
+    ignored = subprocess.run(
+        [
+            "git",
+            "check-ignore",
+            "-q",
+            "docs/evals/longmemeval/500_run/artifacts/lme_traces/tiered_on.jsonl",
+        ],
+        cwd=REPO,
+    )
+    assert ignored.returncode == 0
+    kept = subprocess.run(
+        [
+            "git",
+            "check-ignore",
+            "-q",
+            "docs/evals/longmemeval/500_run/artifacts/committed/README.md",
+        ],
+        cwd=REPO,
+    )
+    assert kept.returncode != 0
+
+
+def test_config_points_at_v102_and_the_new_eval_database():
+    cfg = json.loads((RUN / "config.json").read_text())
+    assert cfg["hermes_memory_tag"] == "v1.0.2"
+    assert cfg["hermes_memory_commit"] == "42a5f4897bb81d544c91f302de10a504b84a8615"
+    assert cfg["eval_database"]["name"] == "hermes_memory_eval_lme500_v102"
+    assert cfg["eval_database"]["previous_database_kept"] == "hermes_memory_eval_longmemeval_500"
+    host = cfg["eval_database"]["host"]
+    assert "5452" not in host
+    assert "5450" not in host
+    assert cfg["baseline_min_similarity"] == 0.58
+    assert cfg["v102_rerun_status"] == NOT_MEASURED
+
+
+def test_ingest_and_answer_scripts_wrap_the_sampler_and_do_not_price_the_trace():
+    ingest = (RUN / "scripts" / "lme_full_ingest.py").read_text()
+    tiered = (RUN / "scripts" / "lme_generate_tiered.py").read_text()
+    generate = (RUN / "scripts" / "lme_generate.py").read_text()
+    judge = (RUN / "scripts" / "lme_judge.py").read_text()
+    assert "wrap_phase" in ingest
+    assert "--cpu-only" in ingest
+    assert "validate_harness_dsn" in ingest
+    assert "wrap_phase" in tiered
+    assert "apply_baseline" in tiered
+    assert "reported_cost" in tiered
+    assert "wrap_phase" in generate
+    assert "reported_cost" in generate
+    assert "reported_cost" in judge
+    for text in (tiered, generate, judge):
+        assert "* 2.0 +" not in text
+        assert "* 2.5 +" not in text
+
+
+def test_runbook_commands_target_the_eval_database_only():
+    book = (RUN / "RUNBOOK.md").read_text()
+    assert "hermes_memory_eval_lme500_v102" in book
+    assert "python scripts/migrate.py --dsn" in book
+    assert "pg_dump" in book
+    assert "hermes_memory_eval_lme500_v102" in book.split("pg_dump", 1)[1][:500]
+    assert "CUDA_VISIBLE_DEVICES" in book
+    assert "--cpu-only" in book
+    assert "lme_full_ingest.py" in book
+    assert "not measured yet" in book
+    assert "127.0.0.1:5450" not in book
+    assert "127.0.0.1:5452" not in book
+    assert "hermes_memory_installed" in book
