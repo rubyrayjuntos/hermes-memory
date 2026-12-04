@@ -92,6 +92,27 @@ def test_default_runs_disposable_checks_without_operator_credentials(tmp_path, m
     assert "PASS" in output.getvalue()
 
 
+def test_stage_source_keeps_files_the_unit_suite_reads(tmp_path):
+    """Pytest in the static gate reads the explorer version and the legacy extractor."""
+    gate = load_gate()
+    repo = tmp_path / "repo"
+    (repo / "ui" / "graph-explorer").mkdir(parents=True)
+    (repo / "ui" / "graph-explorer" / "package.json").write_text('{"version":"1.0.1"}\n')
+    (repo / "ui" / "graph-explorer" / "node_modules").mkdir()
+    (repo / "ui" / "graph-explorer" / "node_modules" / "left-pad.js").write_text("nope\n")
+    (repo / "legacy" / "scripts").mkdir(parents=True)
+    (repo / "legacy" / "scripts" / "graph_extractor.py").write_text("# extractor\n")
+    (repo / "RELEASE_CRITERIA.md").write_text("# criteria\n")
+    (repo / ".env").write_text("DO_NOT_COPY=secret\n")
+    dest = tmp_path / "dest"
+    gate._stage_source(repo, dest)
+    assert (dest / "ui" / "graph-explorer" / "package.json").is_file()
+    assert (dest / "legacy" / "scripts" / "graph_extractor.py").is_file()
+    assert (dest / "RELEASE_CRITERIA.md").is_file()
+    assert not (dest / "ui" / "graph-explorer" / "node_modules").exists()
+    assert not (dest / ".env").exists()
+
+
 def test_static_stops_at_failed_command_and_suppresses_sensitive_output(tmp_path):
     gate = load_gate()
     (tmp_path / "pyproject.toml").write_text("")
