@@ -12,6 +12,7 @@ Review-driven invariants:
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -19,6 +20,7 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 # Before hermes_memory imports the embedder. An empty string hides every GPU.
 if "--cpu-only" in sys.argv:
@@ -31,9 +33,6 @@ lme_paths.ensure_import_paths()
 if str(lme_paths.REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
-from hermes_memory.config import load_config  # noqa: E402
-from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
-from hermes_memory.turn_filter import _is_noise  # noqa: E402
 from scripts.eval_answer_only import apply_baseline, validate_harness_dsn  # noqa: E402
 from scripts.eval_rerun import (  # noqa: E402
     ResourceSampler,
@@ -41,8 +40,27 @@ from scripts.eval_rerun import (  # noqa: E402
     wrap_phase,
     write_committed,
 )
+from scripts.lme_embed_cache import EmbedCache, install_cache_embedder  # noqa: E402
+from scripts.lme_ingest_tools import (  # noqa: E402
+    ExtractionDrainTimeout,
+    QueueNotIdle,
+    StageProfiler,
+    await_queue_idle,
+    extraction_backlog,
+    install_ingest_profiler,
+    merge_checkpoints,
+    reconcile_done,
+    select_shard,
+    shard_checkpoint_path,
+    wait_for_extraction_drain,
+)
+
+from hermes_memory.config import load_config  # noqa: E402
+from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
+from hermes_memory.turn_filter import _is_noise  # noqa: E402
 
 CHECKPOINT_PATH = lme_paths.CHECKPOINT_PATH
+EXTRACTION_MAX_WAIT_S = float(os.environ.get("LME_EXTRACTION_MAX_WAIT_S", "1800"))
 
 _LME_DATE_RE = re.compile(r"^(\d{4}/\d{2}/\d{2})\s+\([^)]+\)\s+(\d{2}:\d{2})")
 
@@ -167,16 +185,136 @@ def delete_owner_rows(provider: HybridAgeMemoryProvider, owner: str) -> None:
     provider._run(delete_owner_rows_on_pool(provider.pool, owner), timeout=30)
 
 
-def load_checkpoint() -> dict:
+def load_checkpoint(path: Path | None = None) -> dict:
     try:
-        return json.loads(CHECKPOINT_PATH.read_text())
+        return json.loads((path or CHECKPOINT_PATH).read_text())
     except FileNotFoundError:
         return {"done": {}, "owner_map": {}}
 
 
-def save_checkpoint(ckpt: dict) -> None:
-    CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CHECKPOINT_PATH.write_text(json.dumps(ckpt, indent=2))
+def save_checkpoint(ckpt: dict, path: Path | None = None) -> None:
+    dest = path or CHECKPOINT_PATH
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(ckpt, indent=2))
+
+
+def load_dataset() -> list:
+    """The pinned LongMemEval-S file, resolved through lme_paths (LME_DATASET_PATH)."""
+    return json.loads(lme_paths.dataset_path().read_text())
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="LongMemEval 500 ingest (eval databases only)")
+    ap.add_argument("--cpu-only", action="store_true",
+                    help="hide CUDA; label the arm 'CPU-only on T1000 host'")
+    ap.add_argument("--shards", type=int, default=1,
+                    help="split questions across K processes by dataset order")
+    ap.add_argument("--shard-index", type=int, default=0, help="this process's shard, 0..K-1")
+    ap.add_argument("--merge-shards", type=int, default=0, metavar="K",
+                    help="merge K shard checkpoints into the canonical checkpoint and exit")
+    ap.add_argument("--embed-cache", default=None,
+                    help="directory built by scripts/lme_embed_cache.py (cache-first embedder)")
+    ap.add_argument("--profile", action="store_true", help="per-stage timers -> committed JSON")
+    ap.add_argument("--profile-arm", default="run", help="label for the profile file (A, B, C...)")
+    ap.add_argument("--only", default=None, help="JSON file with question_ids to ingest")
+    ap.add_argument("--limit", type=int, default=0, help="ingest only the first N selected questions")
+    args = ap.parse_args(argv)
+    if args.shards < 1 or not 0 <= args.shard_index < args.shards:
+        ap.error(f"--shard-index must be in 0..{args.shards - 1}")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", args.profile_arm):
+        ap.error("--profile-arm must be 1-32 letters, digits, '-' or '_'")
+    return args
+
+
+def checkpoint_path(args: argparse.Namespace) -> Path:
+    return shard_checkpoint_path(CHECKPOINT_PATH, args.shards, args.shard_index)
+
+
+def _shard_suffix(args: argparse.Namespace) -> str:
+    return "" if args.shards == 1 else f"_shard{args.shard_index}of{args.shards}"
+
+
+def pick_questions(dataset: list, args: argparse.Namespace) -> list:
+    """(order, question) pairs for this process, in dataset order."""
+    rows = [(order, q) for order, q in enumerate(dataset, start=1)]
+    if args.only:
+        wanted = set(json.loads(Path(args.only).read_text())["question_ids"])
+        rows = [(o, q) for o, q in rows if q["question_id"] in wanted]
+    if args.limit:
+        rows = rows[: args.limit]
+    # Shard by position in the selected list. For the full 500 this is dataset
+    # order; for a small --only list it keeps the shards balanced.
+    return [row for _, row in select_shard(rows, args.shards, args.shard_index)]
+
+
+def wait_for_extraction(provider: HybridAgeMemoryProvider, owner: str, *,
+                        max_wait_s: float = EXTRACTION_MAX_WAIT_S) -> dict:
+    """Fail-closed gate: no live extraction jobs and no grounded claim without fact_vec."""
+
+    async def _gate() -> dict:
+        async with provider.pool.acquire() as conn:
+            async def _counts() -> dict:
+                return await extraction_backlog(conn, owner)
+
+            return await wait_for_extraction_drain(_counts, max_wait_s=max_wait_s, poll_s=0.5)
+
+    return provider._run(_gate(), timeout=max_wait_s + 10)
+
+
+def wait_for_write_queue(provider: HybridAgeMemoryProvider, *, max_wait_s: float = 1800.0) -> None:
+    """Every enqueued turn finished _awrite_turn (reception, job enqueue, graph)."""
+    q = provider._write_queue
+    if q is None:
+        return
+    provider._run(await_queue_idle(q, timeout_s=max_wait_s), timeout=max_wait_s + 5)
+
+
+def owner_conversation_count(provider: HybridAgeMemoryProvider, owner: str) -> int:
+    async def _count() -> int:
+        async with provider.pool.acquire() as conn:
+            return int(await conn.fetchval(
+                "SELECT count(*) FROM conversations WHERE agent_identity = $1", owner))
+
+    return provider._run(_count(), timeout=30)
+
+
+def reconcile_checkpoint(provider: HybridAgeMemoryProvider, done: dict, qids: set) -> list:
+    """Drop checkpointed questions whose rows or extraction state are not in the DB.
+
+    Needed because synchronous_commit = off can lose acknowledged commits on a
+    database crash after the JSON checkpoint recorded the question.
+    """
+    owners = {q: m["owner"] for q, m in done.items() if q in qids and m.get("owner")}
+    if not owners:
+        return []
+
+    async def _read():
+        async with provider.pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT agent_identity, count(*)::int AS n FROM conversations "
+                "WHERE agent_identity = ANY($1::text[]) GROUP BY 1",
+                sorted(set(owners.values())),
+            )
+            landed = {r["agent_identity"]: int(r["n"]) for r in rows}
+            backlog = {o: await extraction_backlog(conn, o) for o in set(owners.values())}
+        return landed, backlog
+
+    landed, backlog = provider._run(_read(), timeout=300)
+    stale = reconcile_done({q: done[q] for q in owners}, landed, backlog)
+    for qid in stale:
+        done.pop(qid, None)
+    return stale
+
+
+def read_synchronous_commit(provider: HybridAgeMemoryProvider) -> str:
+    async def _show() -> str:
+        async with provider.pool.acquire() as conn:
+            return str(await conn.fetchval("SHOW synchronous_commit"))
+
+    try:
+        return provider._run(_show(), timeout=10)
+    except Exception:  # noqa: BLE001
+        return "not measured yet"
 
 
 def feed_question(
@@ -222,28 +360,43 @@ def feed_question(
     return fed
 
 
-def main() -> None:
-    cpu_only = "--cpu-only" in sys.argv[1:]
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.merge_shards:
+        merge_shard_checkpoints(args.merge_shards)
+        return
 
     def _run() -> None:
-        _ingest()
+        _ingest(args)
 
     wrap_phase(
         "ingest",
         _run,
         sampler=ResourceSampler(),
         machine=os.environ.get("LME_MACHINE"),
-        cpu_only=cpu_only,
-        log_path=lme_paths.ARTIFACT_DIR / "committed" / "ingest_resource_log.json",
+        cpu_only=args.cpu_only,
+        log_path=lme_paths.ARTIFACT_DIR / "committed"
+        / f"ingest_resource_log{_shard_suffix(args)}.json",
         env=os.environ,
     )
 
 
-def _ingest() -> None:
-    dataset = json.loads(DATASET_PATH.read_text())
-    dataset_path = lme_paths.dataset_path()
-    dataset = json.loads(dataset_path.read_text())
-    ckpt = load_checkpoint()
+def merge_shard_checkpoints(shards: int) -> None:
+    paths = [shard_checkpoint_path(CHECKPOINT_PATH, shards, i) for i in range(shards)]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        raise SystemExit(f"missing shard checkpoints: {missing}")
+    merged = merge_checkpoints([load_checkpoint(p) for p in paths])
+    merged["shards"] = shards
+    save_checkpoint(merged)
+    write_committed(lme_paths.ARTIFACT_DIR, "ingest_checkpoint", publish_checkpoint(merged))
+    print(f"merged {shards} shards: {len(merged['done'])} questions done -> {CHECKPOINT_PATH}")
+
+
+def _ingest(args: argparse.Namespace) -> None:
+    dataset = load_dataset()
+    ck_path = checkpoint_path(args)
+    ckpt = load_checkpoint(ck_path)
     done = ckpt["done"]
     owner_map = ckpt["owner_map"]
 
@@ -255,21 +408,40 @@ def _ingest() -> None:
     # initialize() re-resolves _agent_identity each call -- same shared
     # embedder/pool, fresh owner per question for isolation.
 
+    cache = EmbedCache.load(args.embed_cache) if args.embed_cache else None
+    cache_embedder = None
+    profiler = StageProfiler() if args.profile else None
+    selected = pick_questions(dataset, args)
+    if done:
+        # Read-only check of already-checkpointed owners before resuming.
+        provider.initialize(session_id="lme500:reconcile", agent_identity="lme500_reconcile")
+        stale = reconcile_checkpoint(provider, done, {q["question_id"] for _, q in selected})
+        if stale:
+            print(f"RECONCILE: {len(stale)} checkpointed question(s) no longer match the "
+                  f"database and will be re-ingested: {stale}", flush=True)
+            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
+    remaining = [(o, q) for o, q in selected if q["question_id"] not in done]
     t_run_start = time.monotonic()
-    remaining = [q for q in dataset if q["question_id"] not in done]
     print(
-        f"{len(done)}/{len(dataset)} already done, {len(remaining)} remaining "
-        f"(dataset={dataset_path}, checkpoint={CHECKPOINT_PATH})",
+        f"shard {args.shard_index}/{args.shards}: {len(selected) - len(remaining)} of "
+        f"{len(selected)} selected already done, {len(remaining)} remaining "
+        f"(checkpoint={ck_path}, embed_cache={'on' if cache else 'off'})",
         flush=True,
     )
+    landed_total = 0
+    sync_commit = "not measured yet"
 
-    for i, q in enumerate(dataset, start=1):
+    for i, q in remaining:
         qid = q["question_id"]
-        if qid in done:
-            continue
         owner = owner_map.get(qid) or f"lme500_q{i:03d}_{qid}"
         owner_map[qid] = owner
         provider.initialize(session_id=f"{owner}:ingest", agent_identity=owner)
+        if cache is not None and cache_embedder is None:
+            cache_embedder = install_cache_embedder(provider, cache)
+        if profiler is not None:
+            install_ingest_profiler(provider, profiler)
+        if sync_commit == "not measured yet":
+            sync_commit = read_synchronous_commit(provider)
 
         # Idempotent restart: wipe any partial owner rows before re-feed.
         delete_owner_rows(provider, owner)
@@ -278,18 +450,18 @@ def _ingest() -> None:
         t0 = time.monotonic()
         try:
             fed = feed_question(provider, q, owner)
-            landed = wait_for_drain(provider, owner, expected)
-        except DrainTimeout as exc:
-            print(
-                f"DRAIN TIMEOUT: {qid} owner={owner} landed {exc.landed}/"
-                f"{exc.expected} -- NOT marking done (fail closed)",
-                flush=True,
-            )
+            wait_for_drain(provider, owner, expected)
+            wait_for_write_queue(provider)
+            extraction = wait_for_extraction(provider, owner)
+            landed = owner_conversation_count(provider, owner)
+        except (DrainTimeout, QueueNotIdle, ExtractionDrainTimeout) as exc:
+            print(f"DRAIN TIMEOUT: {qid} owner={owner}: {exc} -- NOT marking done (fail closed)",
+                  flush=True)
             try:
                 delete_owner_rows(provider, owner)
             except Exception as cleanup_exc:  # noqa: BLE001
                 print(f"cleanup after timeout failed: {cleanup_exc}", flush=True)
-            save_checkpoint({"done": done, "owner_map": owner_map})
+            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
             continue
         except Exception as exc:  # noqa: BLE001
             print(f"INGEST ERROR {qid}: {exc} -- NOT marking done", flush=True)
@@ -297,7 +469,7 @@ def _ingest() -> None:
                 delete_owner_rows(provider, owner)
             except Exception:
                 pass
-            save_checkpoint({"done": done, "owner_map": owner_map})
+            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
             continue
 
         elapsed = time.monotonic() - t0
@@ -311,7 +483,7 @@ def _ingest() -> None:
                 delete_owner_rows(provider, owner)
             except Exception:
                 pass
-            save_checkpoint({"done": done, "owner_map": owner_map})
+            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
             continue
 
         done[qid] = {
@@ -321,26 +493,45 @@ def _ingest() -> None:
             "fed": fed,
             "seconds": elapsed,
             "owner_landed_count": landed,
+            "extraction_parked_jobs": extraction["parked_jobs"],
         }
+        landed_total += landed
+        if profiler is not None:
+            profiler.question(qid, landable=expected, seconds=elapsed)
         ckpt["done"] = done
         ckpt["owner_map"] = owner_map
-        save_checkpoint(ckpt)
-        n_done = len(done)
+        ckpt["synchronous_commit"] = sync_commit
+        if args.shards > 1:
+            ckpt["shard"] = {"shards": args.shards, "index": args.shard_index}
+        if cache_embedder is not None:
+            ckpt["embed_cache"] = cache_embedder.stats()
+        save_checkpoint(ckpt, ck_path)
         print(
-            f"[{n_done:3d}/500] {qid}: {expected:4d} landable turns, drain-complete in "
-            f"{elapsed:7.2f}s ({elapsed / max(expected, 1) * 1000:.1f} ms/turn) -- "
-            f"owner landed {landed}/{expected} -- session elapsed "
-            f"{time.monotonic() - t_run_start:.1f}s",
+            f"[{len(done):3d}/{len(selected)}] {qid}: {expected:4d} landable turns, "
+            f"drain+extraction complete in {elapsed:7.2f}s "
+            f"({elapsed / max(expected, 1) * 1000:.1f} ms/turn) -- owner landed "
+            f"{landed}/{expected} -- session elapsed {time.monotonic() - t_run_start:.1f}s",
             flush=True,
         )
 
     provider.shutdown()
-    write_committed(
-        lme_paths.ARTIFACT_DIR,
-        "ingest_checkpoint",
-        publish_checkpoint(load_checkpoint()),
-    )
-    print("INGEST COMPLETE: all 500 questions landed.")
+    published = publish_checkpoint(load_checkpoint(ck_path))
+    write_committed(lme_paths.ARTIFACT_DIR, "ingest_checkpoint", published,
+                    namespace=_shard_suffix(args).lstrip("_") or None)
+    if profiler is not None:
+        report = profiler.report(landed_turns=landed_total)
+        report.update({
+            "arm": args.profile_arm,
+            "machine": os.environ.get("LME_MACHINE") or "not measured yet",
+            "shards": args.shards,
+            "shard_index": args.shard_index,
+            "synchronous_commit": sync_commit,
+            "embed_cache": cache_embedder.stats() if cache_embedder else "off",
+        })
+        dest = write_committed(lme_paths.ARTIFACT_DIR, "ingest_profile", report,
+                               namespace=f"{args.profile_arm}{_shard_suffix(args)}")
+        print(f"profile written: {dest}", flush=True)
+    print(f"INGEST COMPLETE: {len(done)}/{len(selected)} selected questions landed.")
 
 
 if __name__ == "__main__":

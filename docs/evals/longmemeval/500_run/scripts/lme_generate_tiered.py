@@ -28,7 +28,6 @@ import os
 import re
 import sys
 import time
-from pathlib import Path
 
 # Before hermes_memory imports the embedder. An empty string hides every GPU.
 if "--cpu-only" in sys.argv:
@@ -40,10 +39,6 @@ import lme_paths
 lme_paths.ensure_import_paths()
 if str(lme_paths.REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(lme_paths.REPO_ROOT))
-
-from hermes_memory.config import load_config  # noqa: E402
-from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
-from hermes_memory.schema_guard import list_expected_versions  # noqa: E402
 
 from lme_openrouter_client import (  # noqa: E402
     ANSWER_MODEL,
@@ -69,6 +64,10 @@ from scripts.eval_rerun import (  # noqa: E402
     wrap_phase,
     write_committed,
 )
+
+from hermes_memory.config import load_config  # noqa: E402
+from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
+from hermes_memory.schema_guard import list_expected_versions  # noqa: E402
 
 DATASET_PATH = lme_paths.dataset_path()
 INGEST_CHECKPOINT = lme_paths.CHECKPOINT_PATH
