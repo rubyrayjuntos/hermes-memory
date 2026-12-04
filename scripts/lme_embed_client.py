@@ -170,15 +170,30 @@ class ServerEmbedder(Embedder):
         try:
             vecs = await asyncio.to_thread(self._send, payloads)
         except _ServerRequestFailed:
+            vecs = [None] * len(idx)  # the request was already counted in _send
+        else:
+            # a null in a successful response is a text the server could not embed
+            bad = sum(1 for v in vecs if v is None)
+            if bad:
+                with self._lock:
+                    self._errors += 1
+                    self._failed_texts += bad
+                    self._last_error_reason = "embed_server_error"
+        missing = [k for k, v in enumerate(vecs) if v is None]
+        if missing:
             if self._fallback is None:
                 with self._lock:
                     self._unrecovered += 1
-                return out  # counted; the ingest fails the question closed
-            vecs = await self._fallback.embed_texts([texts[i] for i in idx], as_query=as_query)
-            with self._lock:
-                if any(v is None for v in vecs):
-                    self._unrecovered += 1
-                self._fallback_embeds += len(idx)
+            else:
+                fresh = await self._fallback.embed_texts(
+                    [texts[idx[k]] for k in missing], as_query=as_query)
+                vecs = list(vecs)
+                for k, v in zip(missing, fresh):
+                    vecs[k] = v
+                with self._lock:
+                    self._fallback_embeds += len(missing)
+                    if any(v is None for v in fresh):
+                        self._unrecovered += 1
         for i, vec in zip(idx, vecs):
             out[i] = vec
         return out

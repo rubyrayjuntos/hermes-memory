@@ -388,6 +388,8 @@ def test_server_errors_during_a_question_fail_it_closed_with_a_reason_code(monke
     w.inner.errors += 2
     assert ingest.server_failure_reason(w, before) == "embed_server_error"
     assert ingest.server_error_count(None) == 0
+    # a bare server client (no --embed-cache wrapper) is monitored too
+    assert ingest.server_error_count(w.inner) == 2
     # an error the opt-in CPU fallback recovered does not fail the question
     w.inner.unrecovered = 0
     assert ingest.server_failure_reason(w, 0) is None
@@ -439,3 +441,20 @@ def test_runbook_arm_c3_order_and_flags():
     code = c3[c3.index("```bash"):]
     assert code.index("--device cuda") < code.index("lme_embed_server.py") < code.index("--shards 4")
     assert "never falls back" in book or "no silent fallback" in book
+
+
+def test_profile_reports_a_bare_server_client_when_there_is_no_cache(monkeypatch, tmp_path):
+    ingest = _load_ingest(monkeypatch, tmp_path, [])
+    from scripts.lme_ingest_tools import StageProfiler
+
+    class Bare:
+        def client_stats(self):
+            return {"errors": 0, "requests": 1}
+
+    args = ingest.parse_args(["--profile", "--profile-arm", "T"])
+    dest = ingest.write_profile(args, StageProfiler(), landed_total=0, sync_commit="off",
+                                cache_embedder=None, live_device="server", coverage=None,
+                                live_embedder=Bare())
+    report = json.loads(Path(dest).read_text())
+    assert report["embed_server"]["client"] == {"errors": 0, "requests": 1}
+    assert report["embed_cache"] == "off"

@@ -59,8 +59,8 @@ class FakeModel:
 
 
 @pytest.fixture
-def served():
-    model = FakeModel()
+def served(request):
+    model = FakeModel(fail_on=getattr(request, "param", ()))
     batcher = MicroBatcher(model, max_batch_texts=8, max_wait_ms=30, max_batch_chars=100000)
     batcher.start()
     server = EmbedHTTPServer(("127.0.0.1", 0), batcher, info={
@@ -290,3 +290,36 @@ def test_concurrent_shards_are_batched_together_by_the_server(served):
         t.join()
     assert batcher.stats()["texts"] == 12
     assert batcher.stats()["model_calls"] < 4 or batcher.stats()["max_batch"] > 3
+
+
+@pytest.mark.parametrize("served", [("BADTEXT",)], indirect=True)
+def test_null_vector_in_a_200_response_counts_as_an_unrecovered_failure(served):
+    url, _, _ = served
+    client = ServerEmbedder(url, model="nomic-embed-text", dim=768, retries=0)
+    out = asyncio.run(client.embed_texts(["fine one", "BADTEXT here", "fine two"]))
+    assert out[0] is not None and out[2] is not None and out[1] is None
+    s = client.client_stats()
+    assert s["errors"] == 1 and s["failed_texts"] == 1 and s["unrecovered_errors"] == 1
+    assert s["last_error_reason"] == "embed_server_error"
+
+
+@pytest.mark.parametrize("served", [("BADTEXT",)], indirect=True)
+def test_null_vector_goes_to_the_opt_in_fallback_only_for_the_failed_text(served):
+    url, _, _ = served
+
+    class CpuFallback:
+        def __init__(self):
+            self.seen: list[list[str]] = []
+
+        async def embed_texts(self, texts, *, as_query=False):
+            self.seen.append(list(texts))
+            return [[0.5] * 768 for _ in texts]
+
+    fb = CpuFallback()
+    client = ServerEmbedder(url, model="nomic-embed-text", dim=768, retries=0, fallback=fb)
+    out = asyncio.run(client.embed_texts(["fine one", "BADTEXT here"]))
+    assert out[1] == [0.5] * 768
+    assert out[0] == pytest.approx(_vec("search_document: fine one"), abs=1e-6)
+    assert fb.seen == [["BADTEXT here"]]
+    s = client.client_stats()
+    assert s["fallback_embeds"] == 1 and s["unrecovered_errors"] == 0 and s["errors"] == 1

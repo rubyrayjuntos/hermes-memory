@@ -308,9 +308,18 @@ def build_provider(cfg, args: argparse.Namespace) -> HybridAgeMemoryProvider:
     return HybridAgeMemoryProvider(config=cfg)
 
 
-def server_error_count(cache_embedder) -> int:
-    """Embed-server request failures so far (0 when this run has no server client)."""
-    stats = getattr(getattr(cache_embedder, "inner", None), "client_stats", None)
+def _server_client(embedder):
+    """The embed-server client behind a cache wrapper, or the bare client itself."""
+    return getattr(embedder, "inner", embedder)
+
+
+def server_error_count(embedder) -> int:
+    """Embed-server request failures so far (0 when this run has no server client).
+
+    Pass ``provider.embedder``: it is the cache wrapper with ``--embed-cache``, else the
+    bare client, so the check does not depend on a cache being configured.
+    """
+    stats = getattr(_server_client(embedder), "client_stats", None)
     if not callable(stats):
         return 0
     s = stats()
@@ -318,9 +327,9 @@ def server_error_count(cache_embedder) -> int:
     return int(s.get("unrecovered_errors", s["errors"]))
 
 
-def server_failure_reason(cache_embedder, errors_before: int) -> str | None:
+def server_failure_reason(embedder, errors_before: int) -> str | None:
     """Fail-closed code when the embed server failed during this question."""
-    return "embed_server_error" if server_error_count(cache_embedder) > errors_before else None
+    return "embed_server_error" if server_error_count(embedder) > errors_before else None
 
 
 def checkpoint_path(args: argparse.Namespace) -> Path:
@@ -501,8 +510,8 @@ def _fail_code(exc: BaseException) -> str:
     return "ingest_error"
 
 
-def _embed_server_profile(cache_embedder):
-    inner = getattr(cache_embedder, "inner", None)
+def _embed_server_profile(embedder):
+    inner = _server_client(embedder)
     client_stats = getattr(inner, "client_stats", None)
     if not callable(client_stats):
         return "off"
@@ -512,7 +521,7 @@ def _embed_server_profile(cache_embedder):
 
 
 def write_profile(args, profiler, *, landed_total, sync_commit, cache_embedder, live_device,
-                  coverage) -> Path:
+                  coverage, live_embedder=None) -> Path:
     report = profiler.report(landed_turns=landed_total)
     report.update({
         "arm": args.profile_arm,
@@ -524,7 +533,7 @@ def write_profile(args, profiler, *, landed_total, sync_commit, cache_embedder, 
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", "unset"),
         "cache_coverage": coverage if coverage is not None else "not measured yet",
         "embed_cache": cache_embedder.stats() if cache_embedder else "off",
-        "embed_server": _embed_server_profile(cache_embedder),
+        "embed_server": _embed_server_profile(live_embedder or cache_embedder),
     })
     return write_committed(lme_paths.ARTIFACT_DIR, "ingest_profile", report,
                            namespace=f"{args.profile_arm}{_shard_suffix(args)}")
@@ -607,7 +616,7 @@ def _ingest(args: argparse.Namespace) -> None:
         diag: dict = {"drain_wait_s": None, "queue_wait_s": None, "extraction_wait_s": None,
                       "claims_missing_vec": None, "pending_jobs": None, "parked_jobs": None}
         failed_before = cache_embedder.live_failed if cache_embedder is not None else None
-        server_errors_before = server_error_count(cache_embedder)
+        server_errors_before = server_error_count(provider.embedder)
         extraction: dict = {}
         landed = 0
         fed = 0
@@ -643,7 +652,7 @@ def _ingest(args: argparse.Namespace) -> None:
             else "not measured yet"
         )
         elapsed = time.monotonic() - t0
-        server_reason = server_failure_reason(cache_embedder, server_errors_before)
+        server_reason = server_failure_reason(provider.embedder, server_errors_before)
         if server_reason is not None and fail_reason in (None, "extraction_stuck",
                                                          "extraction_timeout", "ingest_error"):
             fail_reason = server_reason  # the server failing is the root cause
@@ -669,7 +678,7 @@ def _ingest(args: argparse.Namespace) -> None:
             if args.profile:
                 write_profile(args, profiler, landed_total=landed_total, sync_commit=sync_commit,
                               cache_embedder=cache_embedder, live_device=live_device,
-                              coverage=coverage)
+                              coverage=coverage, live_embedder=provider.embedder)
             if fail_reason == "embed_server_error":
                 provider.shutdown()
                 raise SystemExit(
@@ -713,7 +722,7 @@ def _ingest(args: argparse.Namespace) -> None:
     if args.profile:
         dest = write_profile(args, profiler, landed_total=landed_total, sync_commit=sync_commit,
                              cache_embedder=cache_embedder, live_device=live_device,
-                             coverage=coverage)
+                             coverage=coverage, live_embedder=provider.embedder)
         print(f"profile written: {dest}", flush=True)
     n_failed = len([q for _, q in selected if q["question_id"] not in done])
     print(f"INGEST COMPLETE: {len(selected) - n_failed}/{len(selected)} selected questions "
