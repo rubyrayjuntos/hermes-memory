@@ -1097,6 +1097,15 @@ class Runtime:
         assert self.store is not None
         return self.loop.call(self.store.explorer_snapshot(owner, limit=limit))
 
+    def modules(self) -> Dict[str, Any]:
+        """Read-only module flags + resources for the Sprint 2 visualizer.
+
+        Does not need the store. Fixture until Sprint 1's loader returns modules.
+        """
+        from .module_view import modules_snapshot
+
+        return modules_snapshot()
+
     def verify_readonly(self) -> Dict[str, Any]:
         """Read-only smoke for the pane badge. Does NOT run hermes-memory-verify
         (that writes synthetic turns)."""

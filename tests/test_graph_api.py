@@ -512,6 +512,7 @@ def test_routes_read_and_mutations():
     assert match_route("GET", "/api/librarian/explorer/snapshot")[0] == (
         "explorer_snapshot"
     )
+    assert match_route("GET", "/api/librarian/modules")[0] == "modules"
     assert match_route("GET", "/api/librarian/explorer/assets/index-abc.js") == (
         "explorer_asset",
         {"name": "assets/index-abc.js"},

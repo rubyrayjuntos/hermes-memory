@@ -96,6 +96,15 @@ class Handler(BaseHTTPRequestHandler):
             if route == "explorer_asset":
                 self._serve_explorer_asset(params.get("name") or "")
                 return
+            if route == "modules":
+                # Fixture-backed and store-free; available even before RUNTIME.
+                if rt is not None:
+                    self._json(200, rt.modules())
+                else:
+                    from .module_view import modules_snapshot
+
+                    self._json(200, modules_snapshot())
+                return
             if rt is None:
                 self._json(503, {"error": "runtime not ready"})
                 return
