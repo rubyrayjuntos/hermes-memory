@@ -268,7 +268,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 4. Owner-isolation test and CONTRIBUTING
 
-**Core. Sprint 1.** Status: Not started. Split out of the old scale bundle so it lands in v1.1.0. The 10M-turn test stays in item 12. The installer and the free CI jobs are Sprint 0, not here.
+**Core. Sprint 1.** Status: In review. Test file: `tests/integration/test_owner_delete_isolation.py`. A green CI run of that test is not recorded in this file yet. Split out of the old scale bundle so it lands in v1.1.0. The 10M-turn test stays in item 12. The installer and the free CI jobs are Sprint 0, not here.
 
 **Goal.** A test that owner B's delete does not remove owner A's rows. `CONTRIBUTING.md` states the module flag, the `*_eval` rule, tests first, the next V number, and that Ray merges. Contributor onboarding is part of this item, moved here from the backlog: the page points at [PRINCIPLES.md](PRINCIPLES.md), the [manifest contract](docs/superpowers/specs/2026-12-04-module-manifest-contract.md), and the [accessibility plan](docs/evals/accessibility-and-efficiency.md), and it tells a new person how to add a module without editing the core. The readiness rule still gates actively recruiting. This item writes the onboarding. It does not recruit.
 
