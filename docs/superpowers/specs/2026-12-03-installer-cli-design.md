@@ -1,8 +1,14 @@
 # Librarian install front door (Sprint 0, v1.0.2)
 
 Date: 2026-12-03. Lane 0a from `ROADMAP.md` on `cursor/gap-area-specs-cfd8`.
-This is the user-facing install and uninstall. It is not the operator
-installer, and it is not the Sprint 1 manifest.
+
+**Update:** `hermes-memory-install` is the only front door. It runs the
+existing database setup, then `install_plugin_skill_config` (venv, setup
+skill, `skills.external_dirs`). `hermes-memory-uninstall` is the mirror:
+`--force` deletes the database volume, `--force --keep-db` keeps it, and
+both remove the venv and skill wiring. `hermes-librarian-install` and
+`hermes-librarian-uninstall` are aliases. The sections below describe the
+original split; the commands above are what the code does.
 
 ## What already exists
 

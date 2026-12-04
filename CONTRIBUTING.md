@@ -18,7 +18,7 @@ Sprint 1 adds the module-flag rules and the `*_eval` database rule to this page.
 ## First contribution (external)
 
 1. Fork and clone; create a branch from `main`.
-2. `cp .env.example .env`, set `HERMES_PG_PASSWORD`, `docker compose up -d`, `pip install -e '.[dev]'`.
+2. `cp .env.example .env`, set `HERMES_PG_PASSWORD`, `docker compose up -d`, `pip install -e '.[dev]'`, `hermes-memory-install --yes`.
 3. Property tests must pass: `pytest tests/property -q`. Integration tests need the compose stack.
 4. Open a PR against `main`. Do not put secrets in issues or PRs — see [SECURITY.md](SECURITY.md).
 
@@ -32,6 +32,7 @@ cd hermes-memory
 cp .env.example .env          # set HERMES_PG_PASSWORD
 docker compose up -d          # integration tests need this stack
 pip install -e '.[dev]'
+hermes-memory-install --yes   # plugin install: database, then plugin, skill, and config
 ```
 
 ## Branch flow

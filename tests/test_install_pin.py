@@ -222,6 +222,7 @@ def test_successful_reused_target_records_no_compose_ownership(tmp_path, monkeyp
 
 @pytest.fixture
 def isolated_install(tmp_path, monkeypatch):
+    import shutil
     import subprocess
     import sys
     from types import SimpleNamespace
@@ -238,6 +239,17 @@ def isolated_install(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "hermes_memory.graph_api", SimpleNamespace(
         start_daemon=lambda: None, wait_ready=lambda **kwargs: True,
     ))
+    # The daemon check is shutil.which, not a subprocess. A missing binary must
+    # not fail these tests, and the patched subprocess.run below never starts one.
+    real_which = shutil.which
+
+    def which(cmd, *args, **kwargs):
+        if cmd == "docker":
+            return "/usr/bin/docker"
+        return real_which(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(install_cli.shutil, "which", which)
+    monkeypatch.setattr(install_cli, "ensure_local_embed_model", lambda model_name: None)
     real_run = subprocess.run
 
     def runner(command, **kwargs):

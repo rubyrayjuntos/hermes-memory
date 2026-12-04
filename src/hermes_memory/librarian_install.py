@@ -1,17 +1,15 @@
-"""User-facing install and uninstall for The Hermes Librarian.
+"""Plugin, skill, and config install for The Hermes Librarian.
 
-This is the Sprint 0 front door. It installs a wheel into a dedicated virtual
-environment and records which options the user accepted. It does not connect
-to Postgres.
+``hermes-memory-install`` is the front door. It brings the database up, then
+calls ``install_plugin_skill_config``. ``hermes-memory-uninstall`` removes
+that wiring and, unless ``--keep-db`` is set, the database volume.
 
-``hermes-memory-install`` still owns the operator database on port 5452.
-Sprint 1 replaces ``load_manifest`` and, when it is ready to connect, calls
-``require_explicit_database`` before ``open_database``.
+``hermes-librarian-install`` and ``hermes-librarian-uninstall`` are aliases.
+Sprint 1 replaces ``load_manifest``. ``open_database`` still refuses to connect.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import shutil
@@ -446,325 +444,116 @@ def _write_state(path: Path, payload: dict) -> None:
     path.chmod(0o600)
 
 
-def _default_runner(cmd: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+def _run(runner: Callable[..., subprocess.CompletedProcess[str]] | None, cmd: list[str], env: dict[str, str]):
+    if runner is None:
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+    return runner(cmd, env=env)
 
 
-def _blank_state(root: Path, wheel: Path, modules: list[str], database: DatabaseTarget | None) -> dict:
-    return {
-        "schema_version": 1,
-        "product": "hermes-librarian",
-        "venv": str(root / "venv"),
-        "skill_source_copied": None,
-        "local_skill_dir": None,
-        "external_dirs_entry": None,
-        "provider_activated": False,
-        "previous_provider": None,
-        "database": _database_payload(database),
-        "manifest_modules": modules,
-        "wheel": str(wheel),
-        "status": "installing",
-    }
+def _package_spec(distribution: Path | None, wheel: Path | None) -> Path | None:
+    if wheel is not None:
+        return wheel
+    if distribution is not None and (distribution / "pyproject.toml").is_file():
+        return distribution
+    return None
 
 
-def _execute(
-    home: Path,
-    wheel: Path,
-    *,
-    skill: bool,
-    external_dirs: bool,
-    provider: bool,
-    database: DatabaseTarget | None,
-    runner: Callable[..., subprocess.CompletedProcess[str]] | None,
-    manifest: ModuleManifest | None,
-) -> int:
-    root = _root(home)
-    modules = [module.name for module in (manifest or load_manifest()).modules()]
-    state = _blank_state(root, wheel, modules, database)
-    state_path = root / _STATE_NAME
-    _write_state(state_path, state)
-    run = runner or _default_runner
-    env = os.environ.copy()
-    created = run([sys.executable, "-m", "venv", str(root / "venv")], env=env)
-    if created.returncode != 0:
-        print("Librarian: virtual environment failed.", file=sys.stderr)
-        return created.returncode
-    installed = run(pip_install_command(root / "venv" / "bin" / "python", wheel), env=env)
-    if installed.returncode != 0:
-        print("Librarian: pip install failed.", file=sys.stderr)
-        return installed.returncode
-    if skill:
-        destination = home / "skills" / "librarian-setup"
-        _copy_skill(destination)
-        state["local_skill_dir"] = str(destination)
-        _write_state(state_path, state)
-    if external_dirs:
-        destination = root / "skills" / "librarian-setup"
-        _copy_skill(destination)
-        entry = str(root / "skills")
-        _add_external_dir(home / "config.yaml", entry)
-        state["skill_source_copied"] = str(destination)
-        state["external_dirs_entry"] = entry
-        _write_state(state_path, state)
-    if provider:
-        state["previous_provider"] = _set_provider(home / "config.yaml")
-        state["provider_activated"] = True
-        _write_state(state_path, state)
-    state["status"] = "complete"
-    _write_state(state_path, state)
-    return 0
-
-
-def _print_plan(choices: dict[str, bool]) -> None:
-    print(BANNER)
-    for option in INSTALL_OPTIONS:
-        print(render_option(option), end="")
-        print(f"Choice: {'yes' if choices[option.key] else 'no'}")
-
-
-def main_install(
-    argv: list[str] | None = None,
-    *,
-    home: Path | None = None,
-    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
-    manifest: ModuleManifest | None = None,
-    input_fn: Callable[[str], str] | None = None,
-    isatty: bool | None = None,
-) -> int:
-    parser = argparse.ArgumentParser(
-        prog="hermes-librarian-install",
-        description="Install The Hermes Librarian wheel into its own virtual environment.",
-    )
-    parser.add_argument("--wheel", help="Path to the hermes-memory wheel to install")
-    parser.add_argument("--yes", action="store_true", help="Use the recommended choice for every option")
-    parser.add_argument("--skill", action="store_true", help="Copy the setup skill into Hermes")
-    parser.add_argument("--no-skill", action="store_true", help="Do not copy the setup skill")
-    parser.add_argument("--external-dirs", action="store_true", help="Add the skill folder to skills.external_dirs")
-    parser.add_argument("--no-external-dirs", action="store_true", help="Do not change skills.external_dirs")
-    parser.add_argument("--provider", action="store_true", help="Set memory.provider to hybrid-age")
-    parser.add_argument("--no-provider", action="store_true", help="Leave the current memory provider")
-    parser.add_argument("--dsn", default=None, help="Explicit loopback Postgres URI. A password is not stored.")
-    parser.add_argument("--database-host", default=None)
-    parser.add_argument("--database-port", type=int, default=None)
-    parser.add_argument("--database-name", default=None)
-    parser.add_argument("--database-user", default=None)
-    args = parser.parse_args(argv)
-    if not args.wheel:
-        return _fail("pass --wheel with the path to a wheel.")
-    ask = input if input_fn is None else input_fn
-    interactive = sys.stdin.isatty() if isatty is None else isatty
-    try:
-        flags = {
-            "skill": (args.skill, args.no_skill),
-            "external_dirs": (args.external_dirs, args.no_external_dirs),
-            "provider": (args.provider, args.no_provider),
-        }
-        chosen: dict[str, bool] = {}
-        for key in ("skill", "external_dirs", "provider"):
-            yes_flag, no_flag = flags[key]
-            chosen[key] = _read_choice(
-                _option(key),
-                chosen_yes=yes_flag,
-                chosen_no=no_flag,
-                assume_yes=args.yes,
-                isatty=interactive,
-                input_fn=ask,
-            )
-        database_bits = (args.database_host, args.database_port, args.database_name, args.database_user)
-        if args.dsn or any(bit is not None for bit in database_bits):
-            database = parse_database(
-                dsn=args.dsn,
-                host=args.database_host,
-                port=args.database_port,
-                name=args.database_name,
-                user=args.database_user,
-            )
-            chosen["database"] = database is not None
-        else:
-            want_database = _read_choice(
-                _option("database"),
-                chosen_yes=False,
-                chosen_no=False,
-                assume_yes=args.yes,
-                isatty=interactive,
-                input_fn=ask,
-            )
-            database = _prompt_database(ask) if want_database else None
-            chosen["database"] = database is not None
-    except InstallError as exc:
-        return _fail(str(exc))
-    _print_plan(chosen)
-    try:
-        return _execute(
-            _hermes_home(home),
-            Path(args.wheel),
-            skill=chosen["skill"],
-            external_dirs=chosen["external_dirs"],
-            provider=chosen["provider"],
-            database=database,
-            runner=runner,
-            manifest=manifest,
-        )
-    except InstallError as exc:
-        return _fail(str(exc))
-
-
-def _optional_path(value: object, expected: Path) -> Path | None:
-    if value is None:
+def _pinned_skill(distribution: Path | None) -> Path | None:
+    if distribution is None:
         return None
-    if not isinstance(value, str):
-        raise InstallError("installation record is unusable")
-    path = Path(value)
-    if path != expected or path.is_symlink():
-        raise InstallError("installation record is unusable")
-    return path
+    candidate = distribution / "skills" / "librarian-setup" / "SKILL.md"
+    if candidate.is_file() and not candidate.is_symlink():
+        return candidate
+    return None
 
 
-def _load_record(home: Path) -> dict:
-    path = _root(home) / _STATE_NAME
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        raise InstallError("no Librarian install record was found") from None
-    except UnicodeError:
-        raise InstallError("installation record is unusable") from None
-    try:
-        payload = json.loads(text)
-    except ValueError:
-        raise InstallError("installation record is unusable") from None
-    if not isinstance(payload, dict) or set(payload) != _STATE_FIELDS:
-        raise InstallError("installation record is unusable")
-    if type(payload["schema_version"]) is not int or payload["schema_version"] != 1:
-        raise InstallError("installation record is unusable")
-    if payload["product"] != "hermes-librarian":
-        raise InstallError("installation record is unusable")
-    if payload["status"] not in {"installing", "complete"}:
-        raise InstallError("installation record is unusable")
-    if type(payload["provider_activated"]) is not bool:
-        raise InstallError("installation record is unusable")
-    previous = payload["previous_provider"]
-    if previous is not None and not isinstance(previous, str):
-        raise InstallError("installation record is unusable")
-    if not isinstance(payload["wheel"], str) or not payload["wheel"]:
-        raise InstallError("installation record is unusable")
-    modules = payload["manifest_modules"]
-    if not isinstance(modules, list) or not all(isinstance(item, str) for item in modules):
-        raise InstallError("installation record is unusable")
-    root = _root(home)
-    _optional_path(payload["venv"], root / "venv")
-    if not isinstance(payload["venv"], str):
-        raise InstallError("installation record is unusable")
-    _optional_path(payload["skill_source_copied"], root / "skills" / "librarian-setup")
-    _optional_path(payload["local_skill_dir"], home / "skills" / "librarian-setup")
-    entry = payload["external_dirs_entry"]
-    if entry is not None and entry != str(root / "skills"):
-        raise InstallError("installation record is unusable")
-    database = payload["database"]
-    if database is not None:
-        if not isinstance(database, dict) or set(database) != {"host", "port", "name", "user"}:
-            raise InstallError("installation record is unusable")
-        if (
-            not isinstance(database["host"], str)
-            or type(database["port"]) is not int
-            or not isinstance(database["name"], str)
-            or not isinstance(database["user"], str)
-        ):
-            raise InstallError("installation record is unusable")
-    return payload
-
-
-def _remove_tree(path: Path) -> None:
-    if path.is_symlink():
-        raise InstallError("installation record is unusable")
-    if path.is_dir():
-        shutil.rmtree(path)
-    elif path.exists():
-        raise InstallError("installation record is unusable")
-
-
-def _restore_config(home: Path, record: dict) -> None:
-    path = home / "config.yaml"
-    if not path.exists():
-        if record["provider_activated"] or record["external_dirs_entry"]:
-            raise InstallError("installation record is unusable")
-        return
-    config = _load_config(path)
-    entry = record["external_dirs_entry"]
-    if entry is not None:
-        skills = config.get("skills")
-        if not isinstance(skills, dict):
-            raise InstallError("installation record is unusable")
-        current = skills.get("external_dirs")
-        if not isinstance(current, list):
-            raise InstallError("installation record is unusable")
-        skills["external_dirs"] = [item for item in current if item != entry]
-    if record["provider_activated"]:
-        memory = config.get("memory")
-        if not isinstance(memory, dict):
-            raise InstallError("installation record is unusable")
-        previous = record["previous_provider"]
-        if previous is None:
-            memory.pop("provider", None)
-        else:
-            memory["provider"] = previous
-    _write_config(path, config)
-
-
-def main_uninstall(
-    argv: list[str] | None = None,
+def install_plugin_skill_config(
     *,
-    home: Path | None = None,
+    home: Path,
+    distribution: Path | None = None,
+    wheel: Path | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
-    input_fn: Callable[[str], str] | None = None,
-    isatty: bool | None = None,
 ) -> int:
-    """Remove this front door's files. ``runner`` is unused: nothing is shelled out."""
-    del runner  # uninstall does not run dropdb, psql, docker, or apt
-    parser = argparse.ArgumentParser(
-        prog="hermes-librarian-uninstall",
-        description="Remove The Hermes Librarian virtual environment and the files this install wrote.",
-    )
-    parser.add_argument("--force", action="store_true", help="Skip the confirmation question")
-    args = parser.parse_args(argv)
-    hermes = _hermes_home(home)
-    try:
-        record = _load_record(hermes)
-    except InstallError as exc:
-        return _fail(str(exc))
-    interactive = sys.stdin.isatty() if isatty is None else isatty
-    if not args.force:
-        if not interactive:
-            return _fail("no terminal to confirm; rerun with --force.")
-        ask = input if input_fn is None else input_fn
-        answer = ask(
-            "Remove the Librarian install? No database will be dropped. [y/N]: "
-        ).strip().lower()
-        if answer != "y":
-            print("Uninstall cancelled. No database was dropped.")
-            return 0
-    database = record["database"]
-    if database is None:
-        print("No database was dropped.")
-    else:
-        print(
-            f"Database {database['host']}:{database['port']}/{database['name']} was not dropped."
-        )
-        if database["port"] in FORBIDDEN_PORTS:
-            print(f"Port {database['port']} is refused. No connection was opened.")
-        else:
-            print("No connection was opened.")
-    try:
-        _restore_config(hermes, record)
-        root = _root(hermes)
-        _remove_tree(root / "venv")
-        if record["skill_source_copied"] is not None:
-            _remove_tree(root / "skills" / "librarian-setup")
-            skills_parent = root / "skills"
-            if skills_parent.is_dir() and not any(skills_parent.iterdir()):
-                skills_parent.rmdir()
-        if record["local_skill_dir"] is not None:
-            _remove_tree(hermes / "skills" / "librarian-setup")
-        (root / _STATE_NAME).unlink()
-    except InstallError as exc:
-        return _fail(str(exc))
+    """Install the package, setup skill, and Hermes config. The database is already up.
+
+    Idempotent: a second run does not duplicate ``skills.external_dirs`` and does
+    not remove an existing ``hybrid_age`` block.
+    """
+    print(BANNER)
+    for key in ("skill", "external_dirs"):
+        option = _option(key)
+        print(render_option(option), end="")
+        print("Choice: yes")
+    env = os.environ.copy()
+    spec = _package_spec(distribution, wheel)
+    if spec is not None:
+        venv = home / "hermes-memory" / "venv"
+        created = _run(runner, [sys.executable, "-m", "venv", str(venv)], env)
+        if created.returncode != 0:
+            print("Librarian: virtual environment failed.", file=sys.stderr)
+            return created.returncode
+        installed = _run(runner, pip_install_command(venv / "bin" / "python", spec), env)
+        if installed.returncode != 0:
+            print("Librarian: pip install failed.", file=sys.stderr)
+            return installed.returncode
+    skill_file = _pinned_skill(distribution)
+    if skill_file is not None:
+        destination = home / "hermes-memory" / "skills" / "librarian-setup"
+        if destination.is_symlink() or (destination / "SKILL.md").is_symlink():
+            raise InstallError("refusing to write the skill through a symlink")
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(skill_file, destination / "SKILL.md")
+        _add_external_dir(home / "config.yaml", str(home / "hermes-memory" / "skills"))
     return 0
+
+
+def remove_front_door(home: Path) -> None:
+    """Remove the venv and skill wiring this installer added. Does not touch a database."""
+    root = home / "hermes-memory"
+    venv = root / "venv"
+    if venv.is_symlink():
+        raise InstallError("refusing to remove a symlinked virtual environment")
+    if venv.is_dir():
+        shutil.rmtree(venv)
+    skills = root / "skills"
+    if skills.is_symlink():
+        raise InstallError("refusing to remove a symlinked skill directory")
+    if skills.exists():
+        shutil.rmtree(skills)
+    config_path = home / "config.yaml"
+    entry = str(skills)
+    if config_path.is_symlink():
+        raise InstallError("refusing to edit a symlinked Hermes config")
+    if config_path.is_file():
+        config = _load_config(config_path)
+        skills_cfg = config.get("skills")
+        if isinstance(skills_cfg, dict) and isinstance(skills_cfg.get("external_dirs"), list):
+            skills_cfg["external_dirs"] = [item for item in skills_cfg["external_dirs"] if item != entry]
+            _write_config(config_path, config)
+    state = root / "install.json"
+    if state.is_symlink():
+        raise InstallError("refusing to remove a symlinked install record")
+    if state.is_file():
+        state.unlink()
+
+
+def _alias_help(argv: list[str] | None, note: str) -> None:
+    args = sys.argv[1:] if argv is None else argv
+    if any(arg in {"-h", "--help"} for arg in args):
+        print(note)
+
+
+def main_install(argv: list[str] | None = None) -> int:
+    """Alias of hermes-memory-install."""
+    _alias_help(argv, "Alias of hermes-memory-install.")
+    from hermes_memory.install_cli import main
+    return main(argv)
+
+
+def main_uninstall(argv: list[str] | None = None, **kwargs: object) -> int:
+    """Alias of hermes-memory-uninstall."""
+    _alias_help(argv, "Alias of hermes-memory-uninstall.")
+    from hermes_memory.uninstall_cli import main
+    return main(argv, **kwargs)
+
+

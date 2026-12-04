@@ -103,7 +103,9 @@ hermes-memory-install --yes
 2. Writes `~/.hermes/.env`. The database is `127.0.0.1:5452` / `hermes_memory_installed`. If `HERMES_PG_PASSWORD` is unset, it generates a password and stores it there.
 3. Copies the provider into `~/.hermes/plugins/hybrid-age` and stamps `.hermes-memory-version`.
 4. Enables the `hybrid-age` plugin, disables the `pgvector` plugin, and runs `hermes memory setup hybrid-age` for the default profile and the `librarian` profile.
-5. Starts the installed Postgres container from `docker/Dockerfile` (`apache/age:release_PG17_1.6.0` plus pgvector), applies `sql/migrations`, starts the inspector on `127.0.0.1:7890`, warms the in-process embedder, runs `hermes-memory-verify`, and restarts the Hermes gateway when `hermes` is on `PATH`.
+5. Starts the installed Postgres container from `docker/Dockerfile` (`apache/age:release_PG17_1.6.0` plus pgvector) and applies `sql/migrations`.
+6. After that database is up, installs this package into `~/.hermes/hermes-memory/venv` with the dependencies the wheel declares. `fastembed` has no apt package, and this step does not pass `--break-system-packages`. It copies the setup skill and adds `~/.hermes/hermes-memory/skills` to `skills.external_dirs`. Running the command again does not add that entry twice.
+7. Starts the inspector on `127.0.0.1:7890`, warms the in-process embedder, runs `hermes-memory-verify`, and restarts the Hermes gateway when `hermes` is on `PATH`.
 
 The first warm of the embedder downloads the ONNX model (on the order of 100 MB). The installer prints a warning and continues if that download fails; the first recall retries it.
 

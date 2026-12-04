@@ -894,6 +894,17 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"    migrate failed: {mig.stderr}", file=sys.stderr)
                         return 1
 
+            # Database setup is done. Plugin, skill, and config come second and
+            # are safe to repeat: external_dirs is not appended twice.
+            from hermes_memory.librarian_install import install_plugin_skill_config
+            front_door = install_plugin_skill_config(
+                home=HERMES_HOME,
+                distribution=export,
+                runner=subprocess.run,
+            )
+            if front_door != 0:
+                return front_door
+
             if args.release_gate_target:
                 print("[6/7] Graph API not started (release-gate target).")
             else:
