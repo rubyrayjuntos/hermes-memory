@@ -62,7 +62,7 @@ Writing [PRINCIPLES.md](PRINCIPLES.md), the contract, or this file is not recrui
 
 ## Where the track starts
 
-Work starts after the LongMemEval-S 500 run on v1.0.1 finishes. That run is in progress. This roadmap did not read its output. Finished accuracy is `not run`.
+The LongMemEval-S 500 run on v1.0.1 is still unfinished. Finished accuracy is `not run`. On 2026-12-04 Ray moved the re-run into Sprint 1 as its first item. The plan is in [Sprint 1 work order](#sprint-1-work-order).
 
 Figures marked **MEM-8** are from Ray's read-only pass on 2026-12-02 over the shared 181 answered questions of that in-progress run (0 temporal, 0 knowledge-update, and 0 assistant questions in those 181). They are not a file in this repository and they are not a finished 500 score.
 
@@ -115,8 +115,8 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
-| 0 | **v1.0.2** patch, target Tue 15 Dec 2026 | Six parallel lanes: installer, free CI, #118 and #127, docs, visualizer fix-or-flag, prefetch warm-up | A plugin you can install from a wheel and roll back to v1.0.1. The visualizer page is not broken. The first prefetch after a cold start is not an empty memory. | Must-be-green list. Required checks on `main` are Ray's setting. |
-| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Three parallel lanes: manifest and the reference module; harness; isolation and contributor onboarding | Same default memory behavior. A manifest, a copyable reference module, and onboarding pages if they are green. | Must-be-green list. |
+| 0 | **v1.0.2** patch, tagged 2026-12-04 (`42a5f48`) | Six parallel lanes: installer, free CI, #118 and #127, docs, visualizer fix-or-flag, prefetch warm-up | A plugin you can install from a wheel and roll back to v1.0.1. The visualizer page is not broken. The first prefetch after a cold start is not an empty memory. | Done. Tag `v1.0.2`. |
+| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Work order: LongMemEval re-run, then the release process, then the three lanes (manifest and the reference module; harness; isolation and contributor onboarding) | Same default memory behavior. A manifest, a copyable reference module, and onboarding pages if they are green. The re-run's numbers stay **not measured yet** until its files exist. | Must-be-green list. See [Sprint 1 work order](#sprint-1-work-order). |
 | 2 | **v1.2.0** minor, target Mon 4 Jan 2027 | One lane. Depends on the manifest and the Sprint 0 page decision. | A page that shows which modules are on and the rows they wrote. | Must-be-green list. |
 | 3 | **v1.2.1** patch, target Mon 11 Jan 2027 | One lane. Depends on the harness. | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. |
 | 4 | **v1.3.0** minor, target Mon 18 Jan 2027 | One lane. Depends on the manifest and the harness. | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
@@ -156,7 +156,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 ### Sprint 0. A lightweight, release-ready plugin
 
-**Core. Sprint 0. v1.0.2.** Status: Not started. Starts after the LongMemEval 500 wrap-up, not before.
+**Core. Sprint 0. v1.0.2.** Status: Done. Released as tag `v1.0.2` on 2026-12-04. The annotated tag object is `4ef69f5`. It points at commit `42a5f48` (`release: bump version strings and changelog to 1.0.2`, #141). The GitHub Release is [v1.0.2](https://github.com/rubyrayjuntos/hermes-memory/releases/tag/v1.0.2). The `GitHub Release` job on that tag succeeded and attached `hermes_memory-1.0.2-py3-none-any.whl`.
 
 **Goal.** A patch a new user can install from a wheel, uninstall, and roll back to v1.0.1, without a broken visualizer page, without a cold start that looks like amnesia, and without the known `$` Turn-vertex bug still open.
 
@@ -166,7 +166,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 - Install and uninstall CLI in an isolated, clean venv. This is the front door. It is the old backlog installer: branded, and each option is explained with its pros and cons. `SKILL.md` `external_dirs` wiring is part of this item.
 - Free CI, moved here out of Sprint 1: clean-venv wheel install, migrations from zero on a fresh AGE+pgvector database, upgrade from the previous tag plus rollback, `scripts/release_gate.py` running in Actions, and the wheel attached to the GitHub Release. **Required checks on `main` are Ray's GitHub branch-protection setting.** They are not a code change. List them as an action for Ray next to the tag.
-- Merge #118 (`cursor/fix-118-agtype-param-binding-b914` at `a34ae72` on origin, 2026-12-03) and the #127 review nits. The nits were not re-read for this roadmap. Do not invent them.
+- #118 is merged in #133 (`8f7e95f`). The #127 review nits were not re-read for this roadmap. Do not invent them.
 - Docs pass: README quickstart, an honest feature list, and the roadmap link (the link is already in the README; the quickstart and the feature list are the rest).
 - Visualizer-page decision. The page errored because Hermes blocks `127.0.0.1` URL calls. Ship a minimal fix, or put the page behind a flag marked experimental. A release-ready app cannot ship a broken page. The full visualizer is item V, not this decision.
 - Cold-start prefetch warm-up. On Ray's machine, workspace traces from 1 December 2026 (not a file in this repo) showed the first `tiered_off` prefetches after a cold start at about 2.0–3.3 s, against the default `prefetch_timeout_s` of 2 (`config.py`). Those returned empty (`injected_chars=0`) and the answer was generated anyway. The same questions about 12 minutes later injected context in 0.13–0.49 s. Product fix, spec only, do not implement it in this docs change: warm the embedder and the DB connection at provider init or on first use, and add a test that the first prefetch after init returns context within the timeout when the rows are already stored. A timed-out prefetch should be logged or marked, not silently treated as "no memory." The four empty injections in MEM-8 may be this race or the landing-gate race. Do not merge those two causes without a trace that distinguishes them.
@@ -185,7 +185,61 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Verdict.** Yes.
 
-**Ray's action, not an agent task.** Turn on required checks for lint, property, and integration on `main`. The repo does not show whether they are on (`scripts/pr-wait-and-fix.sh` says they may not be).
+**Ray's action, not an agent task.** The seven job names in the honesty log are the protected set, by his decision on 2026-12-04. Protecting `v*` tags against update or deletion is still a GitHub settings step. This file did not re-read that settings page.
+
+## Sprint 1 work order
+
+<a id="sprint-1-work-order"></a>
+
+Decided 2026-12-04, after v1.0.2. Target stays **v1.1.0 on Tue 22 Dec 2026**. This section does not move that date. A fresh ingest is outside the agent-day formula. A metric this sprint does not collect is **not measured yet**. Horizon II is this sprint: the manifest, one copyable reference module, the harness, and onboarding. The roadmap item numbers below stay the summary-table numbers. The work order in front of them is what changed.
+
+### S1. LongMemEval re-run
+
+**Goal.** Replace the in-progress v1.0.1 snapshot with one re-ingest and one judged run whose dates, artifacts, and resource notes are in the repo. Finished accuracy on the old snapshot stays `not run`.
+
+**What exists.** `docs/evals/longmemeval/500_run/` (#137) stamps haystack dates in `lme_full_ingest.py` via `sync_turn(captured_at=)`. `config.json` pins v1.0.1 (`98cd4b5`) and database `hermes_memory_eval_longmemeval_500`. That README is an in-progress snapshot. `docs/evals/longmemeval/500_run/artifacts/` is gitignored. Those partial figures are not this item's result.
+
+**Deliverables.**
+
+- Re-ingest on a fresh `*_eval` database named `hermes_memory_eval_lme500_v102`. Keep `hermes_memory_eval_longmemeval_500` for comparison. Ports 5450 and 5452 stay untouched. No `--reuse-dsn` onto `hermes_memory` or `hermes_memory_installed`.
+- Pin the run to tag `v1.0.2`.
+- `min_similarity` is the code default, 0.58. A 0.55 arm can be labelled later. It is not this baseline.
+- The landing gate counts embedded turns (`embedding IS NOT NULL`), because the answer path is vector-only.
+- Commit judgments, per-question metrics, retrieval traces that carry turn ids plus hashes and summaries, the ingest checkpoint metadata, and resource logs. Those traces do not carry raw haystack text. Full-text traces stay local and gitignored. The committed set needs a narrow gitignore exception. No API key in the committed files.
+- Run Ray's Quadro T1000 (4 GB), plus a CPU-only arm on the same host with CUDA hidden, labelled `CPU-only on T1000 host`. The 8–16 GB RAM machine stays **not measured yet** until one exists. Peak RAM, peak VRAM, and retrieval latency are recorded for the machines that run. A machine that does not run stays **not measured yet**.
+- The first configuration is the zero-extra-LLM-call baseline in `docs/evals/accessibility-and-efficiency.md`: `retrieval_mode: vector`, `extract_mode: rules_only`, `HYBRID_AGE_EMBED_URL` unset, `HYBRID_AGE_EXTRACT_URL` and `HYBRID_AGE_EXTRACT_MODEL` unset, every optional module off. Embeddings and rules are not a general-purpose LLM. The Hermes chat model that writes the reply is outside the provider. The call count is whatever the committed file records. Until that file exists, the count is **not measured yet**.
+
+**Acceptance.** The committed files are the source for overall accuracy, accuracy by category, session and turn recall, latency, and the resource rows. `full_context` stays on its fixed 50-question subset and is not extrapolated to 500. Every number cites its file.
+
+**Depends on.** Tag `v1.0.2` and the #137 scripts. It does not wait on the new harness.
+
+### S2. Release process in the repo
+
+**Goal.** A contributor cannot publish a `v*` tag by skipping the checks that were done by hand for v1.0.2. This item is plan-only as of 2026-12-04. It does not wait on the ingest to finish, and it is green before the v1.1.0 tag.
+
+**Deliverables.**
+
+- `scripts/release_check.py`, with tests. It refuses to publish unless the version strings match the tag, `CHANGELOG.md` has `## [<version>]` and that section names the pull requests since the previous tag, the seven protected checks are green on that commit, and `tests/test_release_wording.py` passes. The `GitHub Release` job is the publisher and is not a prerequisite of itself. `nightly ollama e2e` is cron-only and is not a gate. An existing `v*` tag is a failure. The script never moves or force-updates one. Defaults checked for v1.0.2 stay in the script until a later release changes them on purpose: `retrieval_mode` `vector`, `extract_mode` `rules_only`, `tiered_injection` true, and `GRAPH_EXPLORER_EXPERIMENTAL` false. The schema rehearsal's `--previous-tag` stays `v1.0.1` until the v1.1.0 cut.
+- A workflow on `v*` tags and on `workflow_dispatch`. The tag path runs the script before publish and does not upload a release when the script exits non-zero. `workflow_dispatch` runs the same checks and does not create a tag.
+- A sprint-close release checklist issue template under `.github/ISSUE_TEMPLATE/`.
+- `CODEOWNERS` entries for the release files: `CHANGELOG.md`, `pyproject.toml`, `scripts/release_check.py`, `scripts/release_gate.py`, `tests/test_release_wording.py`, the new test, and the new issue template. `/.github/workflows/` is already owned.
+- Protected `v*` tags are Ray's settings step. The template has a checkbox for it. The workflow cannot turn that setting on.
+
+**Acceptance.** A `workflow_dispatch` against a commit that fails any line above exits non-zero and publishes nothing. A matching dry run prints pass for each line. Tag protection is recorded with the settings URL once Ray has done it.
+
+**Depends on.** None on the re-run. It has to be green before v1.1.0 is tagged.
+
+### Then the existing Sprint 1 lanes
+
+These stay the summary-table items. They follow S1 and S2 in the list. The harness can be written while ingest runs only for the fixture path. The real-run shape waits on S1's committed files.
+
+| Order | Roadmap item | What it is | Depends on |
+|---|---|---|---|
+| 3 | 2 | Eval harness and landing gate. Accept `hermes_memory_eval_lme500_v102` and `hermes_memory_eval_longmemeval_500`. Refuse `hermes_memory`, port 5450, and port 5452. Landing gate is `embedding IS NOT NULL`. Baseline `min_similarity` is 0.58. A missing accessibility key is the string `not measured yet`. | S1 for the artifact shape. Today's config fields before the manifest loader exists. |
+| 4 | 1 | Module manifest and the reference module. The field list is already `docs/superpowers/specs/2026-12-04-module-manifest-contract.md`. The loader does not read it yet. | The contract doc (#140). Not on a finished 500 score. |
+| 5 | 4 | Owner isolation and contributor onboarding. The page points at `PRINCIPLES.md`, the manifest contract, and `docs/evals/accessibility-and-efficiency.md`. It does not recruit. | None for the isolation test. Update the flag name in the manifest PR if it changes. |
+
+A lane that is not green on Tue 22 Dec 2026 rides the next tag behind its flag, default off. The date stays.
 
 ### 1. Modular scaffolding and load manifest
 
@@ -237,10 +291,10 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 **Exit.**
 
-- The harness accepts `hermes_memory_eval_longmemeval_500` and refuses `hermes_memory`, port 5450, and port 5452. Today `scripts/eval_memory.py` uses `_eval\b`, which rejects that name because `_` is a word character (checked 2026-12-03; the spec has the table).
+- The harness accepts `hermes_memory_eval_longmemeval_500` and `hermes_memory_eval_lme500_v102`, and refuses `hermes_memory`, port 5450, and port 5452. Today `scripts/eval_memory.py` uses `_eval\b`, which rejects those names because `_` is a word character (checked 2026-12-03; the spec has the table).
 - A fixture with 97 embeddings out of 100 exits before the answer stub. 98 of 100 calls the stub.
 - No `--reuse-dsn`. No raw turn text in the JSON.
-- The JSON has a key for each accessibility metric. A key the run did not collect is the string `not measured yet`. Reference hardware is Ray's Quadro T1000 4 GB, a CPU-only machine, and an 8–16 GB RAM machine. Name the machine. Do not invent the other two models.
+- The JSON has a key for each accessibility metric. A key the run did not collect is the string `not measured yet`. The machines that run are Ray's Quadro T1000 4 GB and a CPU-only arm on that same host with CUDA hidden, labelled `CPU-only on T1000 host`. The 8–16 GB RAM machine stays **not measured yet** until one exists.
 
 **LOE.** 1 spec day + 2 build days (estimate).
 
@@ -252,7 +306,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 **Core. Sprint 3.** Status: Not started. This used to sit inside adaptive k. It runs as soon as the harness exists, before quantity rows, lexical search, or routing.
 
-**Goal.** One factor at a time from the v1.0.1 baseline: `vector_k` 12 (code default, `config.py`), injection cap `int(min(max_tokens, 1200) * 0.9)` = 1080 when `max_tokens` is 1200 (`src/hermes_memory/tokens.py`), `tiered_injection` on and off, `retrieval_mode` vector and hybrid. Record `min_similarity` explicitly (0.58 is the code default; 0.55 was the in-progress run's user config). Do not change those defaults in this sprint.
+**Goal.** One factor at a time from the v1.0.1 baseline: `vector_k` 12 (code default, `config.py`), injection cap `int(min(max_tokens, 1200) * 0.9)` = 1080 when `max_tokens` is 1200 (`src/hermes_memory/tokens.py`), `tiered_injection` on and off, `retrieval_mode` vector and hybrid. Record `min_similarity` explicitly. The baseline is 0.58, the code default, by the 2026-12-04 decision. 0.55 can be a later labelled arm. Do not change those defaults in this sprint.
 
 **Spec.** [Retrieval widening](docs/superpowers/specs/2026-12-03-retrieval-widening-ablation-design.md) §3.3, the fixed arms only.
 
@@ -398,7 +452,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 **Goal.** Local ONNX on a T1000 (4 GB) plus CPU, beside nomic, only where rules lost. Order: router head only if it beats item 7; salience head only if it beats `_is_noise` without dropping short facts; GLiNER-small; MiniLM-L6 reranker; DeBERTa-v3-small NLI. `bge-reranker-v2-m3` is out (568M parameters, cited in the Phase 2 note).
 
-The curator is last in this sprint. It runs in GPU idle time, never on the prompt path, and maintains a rebuildable derived table: orphan and broken-row repair (#118's missing Turn vertices are the example; that fix is in review, not done), typed facts ahead of a question, supersession marks, session and topic summaries, dedupe, and decay. Each derived row has source turn ids, a rule or model version, and summary plus hash only. Letta sleep-time agents are the prior art and they use a general LLM ([competitor comparison](docs/superpowers/specs/2026-12-03-competitor-memory-comparison.md) §2.3).
+The curator is last in this sprint. It runs in GPU idle time, never on the prompt path, and maintains a rebuildable derived table: orphan and broken-row repair (#118's missing Turn vertices are the example; that fix is merged in #133, `8f7e95f`; leftover rows were not re-counted), typed facts ahead of a question, supersession marks, session and topic summaries, dedupe, and decay. Each derived row has source turn ids, a rule or model version, and summary plus hash only. Letta sleep-time agents are the prior art and they use a general LLM ([competitor comparison](docs/superpowers/specs/2026-12-03-competitor-memory-comparison.md) §2.3).
 
 **Spec.** [Phase 2 small models](docs/superpowers/specs/2026-12-03-phase2-small-models-design.md).
 
@@ -436,20 +490,22 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 ## Release engineering / CI-CD
 
-Audit date 2026-12-03, from the files named. Branch protection on GitHub was not read. Whether a check is "required" is `unknown` from the repo.
+Audit date 2026-12-03, updated 2026-12-04 from `.github/workflows/ci.yml` and `.github/workflows/librarian-health.yml` after #131. The GitHub settings page was not re-read. Ray's decision the same day is that the seven job names in the honesty log are the protected set.
 
 ### What exists
 
 | Piece | Where | What it does |
 |---|---|---|
 | CI on pull requests, on push to `main`, on tags `v*`, and a daily cron `17 3 * * *` | `.github/workflows/ci.yml` | Not on push to other branches. A PR from a feature branch still runs CI. |
-| Lint | `ci.yml` job `lint` | `ruff check src tests`, a write-path log grep, `mypy`. Install is `pip install -e ".[dev]"`. |
-| Property tests | `ci.yml` job `property` | `pytest tests/property` on Python 3.11 and 3.12. |
-| Integration from a fresh database | `ci.yml` job `integration` | Builds `docker/Dockerfile` as `hermes-memory-postgres:ci` (the project's AGE + pgvector image), starts it empty as `hermes_test`, runs `scripts/migrate.py`, then `pytest --migrate` for integration, store, and idempotent tests. A grep refuses `hermes_memory` in two test files. |
+| Lint | `ci.yml` job `lint`, check name `ruff + mypy` | `ruff check` on `src`, `tests`, and the CI helper scripts named in the workflow, a write-path log grep, and `mypy`. Install is `pip install -e ".[dev]"`. |
+| Property tests | `ci.yml` job `property` | `pytest tests/property` on Python 3.11 and 3.12. Check names `property tests (py3.11)` and `property tests (py3.12)`. |
+| Integration from a fresh database | `ci.yml` job `integration`, check name `integration (pgvector service)` | Builds `docker/Dockerfile` as `hermes-memory-postgres:ci` (the project's AGE + pgvector image), starts it empty as `hermes_test`, runs `scripts/migrate.py`, then `pytest --migrate` for integration, store, and idempotent tests. A grep refuses `hermes_memory` in two test files. |
 | Nightly embed smoke | `ci.yml` job `nightly-ollama-e2e` | `if: github.event_name == 'schedule'` only. Installs Ollama, `ollama pull nomic-embed-text`, runs `hermes-memory-verify --require-embed`. No paid model API. It does spend runner minutes and a model download. |
-| Tag release | `ci.yml` job `release` | On `refs/tags/v*`, after lint, property, and integration. Checks the tag equals `v` + `pyproject.toml` version and that `CHANGELOG.md` has `## [$VERSION]`. Publishes a GitHub Release with `generate_release_notes`. No wheel or other build artifact is uploaded. |
-| Daily health smoke | `.github/workflows/librarian-health.yml` | Cron `0 9 * * *` and `workflow_dispatch`. Uses `pgvector/pgvector:pg17` (not the AGE image), database name `hermes_memory`, port 5450, on an ephemeral runner. The file's own comment says this is not the operator's database. On failure it opens a GitHub issue with `secrets.GITHUB_TOKEN`. |
-| Operator release gate | `scripts/release_gate.py` | Default is offline static checks. `--live --execute` installs, verifies, uninstalls, and reinstalls in a temporary venv and temporary `HOME` against a release-gate database. It refuses ports 5450 and 5452. Not called from `ci.yml`. |
+| Clean-venv wheel | `ci.yml` job `wheel`, check name `wheel (clean venv)` | Added in #131. Builds the wheel and installs it in an empty venv. Uploads `dist/*.whl`. Runs on pull requests, pushes to `main`, and `v*` tags. Skips the daily cron. |
+| Schema from zero, upgrade, rollback | `ci.yml` job `schema`, check name `schema (fresh AGE)` | Added in #131. Migrations from zero on the AGE image, then upgrade from tag `v1.0.1` and rollback. That previous-tag argument stays `v1.0.1` until the v1.1.0 cut. Same triggers as the wheel job. |
+| Tag release | `ci.yml` job `release`, check name `GitHub Release` | On `refs/tags/v*`, after lint, property, integration, `wheel (clean venv)`, `schema (fresh AGE)`, and `release gate (static)`. Checks the tag equals `v` + `pyproject.toml` version and that `CHANGELOG.md` has `## [$VERSION]`. Publishes a GitHub Release and attaches `dist/*.whl` from the clean-venv job. It does not publish that wheel to a package index. |
+| Daily health smoke | `.github/workflows/librarian-health.yml` | Cron `0 9 * * *` and `workflow_dispatch`. Builds `docker/Dockerfile` (AGE + pgvector) and migrates `hermes_ci_health` on `127.0.0.1:5432`. The job creates that database and throws it away. It is not the operator database on port 5452, and it is not port 5450. On failure it opens a GitHub issue with `secrets.GITHUB_TOKEN`. |
+| Operator release gate | `scripts/release_gate.py`, `ci.yml` job `release_gate`, check name `release gate (static)` | Default is offline static checks. The static command is the CI job (#131) on pull requests, pushes to `main`, and `v*` tags. `--live --execute` installs, verifies, uninstalls, and reinstalls in a temporary venv and temporary `HOME` against a release-gate database. It refuses ports 5450 and 5452. The live mode is not a CI job. |
 | Eval DSN guard | `scripts/eval_memory.py`, `scripts/eval_golden_conversation.py` | Refuse a DSN unless the name matches `_eval\b` or `hermes_release_gate_`. The `_eval\b` form rejects `hermes_memory_eval_longmemeval_500`. Item 2 fixes the new harness. These scripts are not a CI job. |
 | Release criteria | `RELEASE_CRITERIA.md` | A destination table, not a workflow. Its status snapshot is `origin/main` at `58e2662` (2026-09-08). It says a human-judged golden set in CI is Production (`RQ-PROD-1`) and does not block an MVP cut. Re-read before treating a row as closed. |
 | "Required checks" | `scripts/pr-wait-and-fix.sh` | The comment says wait for property and integration, and continue if the watch times out or the checks are not required. That is not proof of branch protection. |
@@ -460,20 +516,16 @@ Other workflows (`opencode-*.yml`, `pr-review-autofix.yml`) are review bots. The
 
 | Gap | LOE (estimate) | ROI | Verdict | Money |
 |---|---|---|---|---|
-| Required checks on `main` (lint, property, integration) set in GitHub branch protection. Not visible in the repo. | S, under 1 agent-day, plus Ray clicking the setting | Red CI actually blocks merge, which the rules already require. | Yes | Runner minutes only, same jobs as today. |
+| Protecting the seven job names on `main`, and protecting `v*` tags against update or deletion, are GitHub settings. The settings page was not re-read on 2026-12-04. Ray's decision that day names the seven jobs as the protected set. Tag protection is still his settings step. | S, Ray's click | Red CI blocks merge. An existing tag cannot be moved. | Yes | No runner cost. |
 | CI on push to feature branches, not only PRs and `main`. `ci.yml` `push.branches` is `[main]` plus tags. | S, under 1 agent-day | Agents see red before opening a PR. Duplicates PR CI if both run. | Maybe | Doubles runner minutes on branches that also open PRs. Prefer PR CI plus the daily cron unless a branch sits unpushed as a PR. |
-| Clean-venv wheel install (`python -m build`, then `pip install` the wheel in a fresh venv). Today CI uses `pip install -e ".[dev]"`. | S, 1 agent-day | Catches a broken package that editable install hides. `release_gate.py` already does a venv install, locally. | Yes | Runner minutes. No API. |
-| Migrations from zero on a fresh Postgres + AGE + pgvector service. The integration job already migrates an empty database, but the image is `docker/Dockerfile`, not a stock service container. `librarian-health.yml` uses stock `pgvector/pgvector:pg17`, which does not ship AGE. | S–M, 1–2 agent-days | One image story. Stop the health job from looking like an AGE migrate. | Yes | Runner minutes. No API. |
-| Upgrade from the previous `v*` tag, then rollback to that tag, in CI. `release_gate.py` can cycle install/uninstall when an operator passes `--execute`. It is not wired to Actions, and it does not install the previous tag. | M, 2–3 agent-days | The release-train rollback path is a job, not a paragraph. | Yes | Runner minutes. No API if the check is install plus migrate, not a benchmark. |
 | ~30-question benchmark smoke. Not in CI. | M, 2–3 agent-days, mostly item 2 | A standing signal that retrieval did not fall over. | Yes, split in two | **The fixture smoke (stub model, no `MODEL_API_KEY`) is runner minutes and belongs on every PR. A live answer-model smoke reads `secrets.MODEL_API_KEY` and costs money per run. Do not put the live one on every push or PR.** Weekly schedule or `workflow_dispatch` only. |
-| Tag-triggered release already exists (`ci.yml` job `release`) and checks version plus changelog. It does not upload a wheel. | S, under 1 agent-day to attach the wheel built by the clean-venv job | Users can install the tag without cloning. | Yes | Runner minutes. |
 | Nightly or weekly longer benchmark (the widening arms, not 30 questions). The existing nightly job is Ollama embed verify, not LongMemEval. | M, 2–4 agent-days | Trend on the MEM-8 categories without blocking a PR. | Maybe | **Live arms cost answer-model and judge tokens every night. Weekly `workflow_dispatch` default, not a nightly, until a dollar figure exists (`unknown` now).** The Ollama nightly already spends a model download and runner time; leave it. |
 
-Sprint 0 is where the free gaps land (wheel, fresh migrate, upgrade/rollback, `scripts/release_gate.py` in Actions, wheel on the GitHub Release). Required checks on `main` are Ray's setting, listed on Sprint 0, not an agent task. The paid smokes stay off the PR path. Item 3's sweeps are Sprint 3, not the every-PR smoke.
+#131 landed the free gaps: clean-venv wheel, migrations from zero, upgrade from `v1.0.1` and rollback, `release gate (static)` in Actions, the health smoke on the AGE image, and the wheel attached to the GitHub Release. The previous-tag argument stays `v1.0.1` until the v1.1.0 cut. Protecting those seven check names, and protecting `v*` tags, remain Ray's settings steps. The paid smokes stay off the PR path. Item 3's sweeps are Sprint 3, not the every-PR smoke.
 
-## In review, not done
+## Landed
 
-**#118 agtype parameter binding.** Branch `cursor/fix-118-agtype-param-binding-b914` is on origin at `a34ae72` (ls-remote, 2026-12-03). Ray has not merged it. MEM-8 said 1,587 of 5,047 turns containing `$` lacked a Turn vertex. That count was not re-queried. The landing gate counts embeddings, not Turn vertices, until this merges and the eval database is re-ingested. Item 11's curator may repair leftovers. It does not replace the fix.
+**#118 agtype parameter binding.** Merged in #133 (`8f7e95f`). Graph string values are bound as an agtype map. MEM-8 said 1,587 of 5,047 turns containing `$` lacked a Turn vertex. That count was not re-queried. The Sprint 1 landing gate counts embeddings (`embedding IS NOT NULL`), because the answer path is vector-only. Item 11's curator may still repair leftovers. It does not replace the fix.
 
 ## Backlog
 
@@ -481,7 +533,7 @@ Unordered. Optional. LOE is an estimate. An agent does not start one unless Ray 
 
 | Item | LOE (estimate) | ROI | Verdict |
 |---|---|---|---|
-| Branded CLI installer in an isolated venv | Moved to Sprint 0. It does not wait on the manifest. The manifest can teach it new flags later. | The front door for v1.0.2. | Yes, in Sprint 0 |
+| Branded CLI installer in an isolated venv | Shipped in v1.0.2 (#138). `hermes-memory-install` is the front door. The manifest can teach it new flags later. | The front door for v1.0.2. | Done in Sprint 0 |
 | Repo cleanup and folder reorg | S–M, 1–3 agent-days | `format_injection` is defined in `provider_helpers.py`; the served prefetch only mentions it as a revert. Confirm no other caller before deleting. | Maybe |
 | Docs consolidation | S–M, 1–3 agent-days | `docs/README.md` already says archived plans are not status. | Maybe |
 | Spec 7 PR, rebase `wip/spec7` | S, 1–2 agent-days | Work-item splitting ([dev spec](docs/hermes-memory-dev-spec.md) Spec 7). Not a MEM-8 lever. `wip/spec7` was not on origin at ls-remote on 2026-12-03. | Maybe |
@@ -506,8 +558,8 @@ Unordered. Optional. LOE is an estimate. An agent does not start one unless Ray 
 
 Ray decides these. Agents do not.
 
-1. Landing gate: embedded turns (`embedding IS NOT NULL`), or Turn vertices? The retrieval spec uses embeddings because #118 is unmerged.
-2. Baseline `min_similarity`: 0.58 (code default) or 0.55 (the in-progress run's user config)? The harness records whichever Ray picks.
+1. Landing gate: decided 2026-12-04. Use embedded turns (`embedding IS NOT NULL`), because the answer path is vector-only. Turn vertices are not the gate.
+2. Baseline `min_similarity`: decided 2026-12-04. Use the code default, 0.58, so the benchmark reflects what users get. 0.55 can be a later labelled arm. The harness records 0.58 on the baseline.
 3. May a query-time model on a counting question exceed the 300 ms prefetch budget? Item 9 assumes yes, as a separate arm, not the default path.
 4. Does a bare `$` mean USD, and is "three times" one row with `count_value = 3`? The typed-fact spec drafts yes. That draft is not a decision.
 
@@ -517,6 +569,6 @@ Ray decides these. Agents do not.
 - Ingest seconds per question: `unknown` in-repo. Ray's ~600 s note is unsourced until a log is committed.
 - T1000 latencies: `not run`.
 - Dollar cost of a sweep arm or a live 30-question smoke: `unknown`.
-- Whether GitHub required checks are enabled: `unknown` (not in the repo).
+- Required checks: on 2026-12-04 Ray decided the seven CI job names are the protected set (`ruff + mypy`, `property tests (py3.11)`, `property tests (py3.12)`, `integration (pgvector service)`, `wheel (clean venv)`, `schema (fresh AGE)`, `release gate (static)`). This file did not re-read the GitHub settings page.
 - LOE ranges: estimates, 2026-12-03. Not velocity data.
 - Accessibility and efficiency metrics (LLM calls per 100 turns, cost per correct answer, peak RAM, peak VRAM, CPU-only, offline, retrieval latency, ingestion throughput, bytes off the machine, per-module accuracy gain): not measured yet. See [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md).
