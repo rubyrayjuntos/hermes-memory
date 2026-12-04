@@ -604,20 +604,33 @@ def _lifecycle(loaded: dict, source: str, errors: list[str]) -> Lifecycle | None
     migrate = block.get("migrate")
     if not isinstance(migrate, str) or not migrate.strip():
         errors.append(
-            f"{source}: lifecycle.migrate is empty. Point it at the module's SQL file, "
-            "for example sql/migrations/V25__reference_note.sql."
+            f"{source}: lifecycle.migrate is empty. Point it at a file inside the module "
+            "directory, for example modules/reference/migrations/V1__reference_note.sql."
         )
         missing = True
     else:
-        relative = Path(migrate.strip())
-        if relative.is_absolute() or ".." in relative.parts or not migrate.strip().endswith(".sql"):
+        relative_text = migrate.strip().replace("\\", "/")
+        relative = Path(relative_text)
+        filename = relative.name
+        in_core_chain = relative_text.startswith("sql/migrations/") or "/sql/migrations/" in relative_text
+        in_module_dir = relative_text.startswith("modules/") and not in_core_chain
+        named = bool(re.fullmatch(r"V[1-9][0-9]*__[A-Za-z0-9_]+\.sql", filename))
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or not relative_text.endswith(".sql")
+            or not in_module_dir
+            or not named
+        ):
             errors.append(
-                f"{source}: lifecycle.migrate must be a relative .sql path inside the repository, "
-                f"not '{migrate.strip()}'. Example: sql/migrations/V25__reference_note.sql."
+                f"{source}: lifecycle.migrate must be a V<number>__<name>.sql file inside the "
+                "module directory, for example modules/reference/migrations/V1__reference_note.sql. "
+                "sql/migrations is the core chain and runs on every install, including when "
+                "this module is off."
             )
             missing = True
         else:
-            values["migrate"] = migrate.strip()
+            values["migrate"] = relative_text
     if missing or "migrate" not in values:
         return None
     return Lifecycle(
@@ -700,7 +713,7 @@ def _compatibility(loaded: dict, source: str, errors: list[str]) -> Compatibilit
         return None
     if not isinstance(schema, str) or not _SCHEMA.fullmatch(schema.strip()):
         errors.append(
-            f"{source}: compatibility.schema must be a migration id such as V25."
+            f"{source}: compatibility.schema must be a migration id such as V24."
         )
         return None
     return Compatibility(core=core.strip(), schema=schema.strip())

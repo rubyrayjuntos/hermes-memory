@@ -1,8 +1,8 @@
--- V25__reference_note.sql — reference module table.
--- Next free migration after V24 (V4 and V5 were never used).
--- Additive. source_turn_id points at conversations.id.
+-- Reference module migration. Not part of sql/migrations.
+-- Applied only when the module is enabled, then recorded in migration_history
+-- as module:reference:V1. A core migrate does not run this file.
+-- source_turn_id points at conversations.id.
 -- Dropping this table does not delete conversation rows.
--- Deleting a conversation removes only the notes that pointed at it.
 
 SET search_path = public;
 

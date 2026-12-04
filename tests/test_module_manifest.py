@@ -48,7 +48,7 @@ def _document() -> dict:
         },
         "lifecycle": {
             "install": "Copy modules/reference and leave enabled false.",
-            "migrate": "sql/migrations/V25__reference_note.sql",
+            "migrate": "modules/reference/migrations/V1__reference_note.sql",
             "disable": "Set enabled to false. Stored conversations stay.",
             "remove": "Drop table reference_note only.",
         },
@@ -101,7 +101,7 @@ def test_valid_document_keeps_the_contract_fields():
     assert module.external_inference.which == "none"
     assert module.data_exposure.leaves_machine == "none"
     assert "not measured yet" in module.data_exposure.notes
-    assert module.lifecycle.migrate == "sql/migrations/V25__reference_note.sql"
+    assert module.lifecycle.migrate == "modules/reference/migrations/V1__reference_note.sql"
     assert module.evaluation.benefit == "not measured yet"
     assert module.evaluation.results == ""
     assert module.compatibility.schema == "V25"
@@ -284,6 +284,18 @@ def test_package_dependency_is_accepted_and_an_unknown_dependency_key_is_not(tmp
     assert "supersecret" not in message
 
 
+def test_core_chain_path_is_refused_for_a_module_migration():
+    message = _errors(_text(lifecycle={
+        "install": "copy",
+        "migrate": "sql/migrations/V25__reference_note.sql",
+        "disable": "flag off",
+        "remove": "drop table reference_note only",
+    }))
+    assert "lifecycle.migrate" in message
+    assert "sql/migrations" in message
+    assert "module is off" in message
+
+
 def test_migrate_path_must_stay_inside_the_repo():
     message = _errors(_text(lifecycle={
         "install": "copy",
@@ -308,6 +320,30 @@ def test_yaml_that_is_not_a_mapping_names_the_file():
     message = _errors("- just a list\n", source="modules/example/manifest.yaml")
     assert "modules/example/manifest.yaml" in message
     assert "mapping" in message
+
+
+def test_core_migrate_chain_does_not_include_the_reference_module_table():
+    """sql/migrations is the core chain. It runs with the module off."""
+    import sys
+
+    scripts = REPO / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import migrate
+
+    core_dir = REPO / "sql" / "migrations"
+    names = [path.name for path in core_dir.glob("V*.sql")]
+    assert not any("reference" in name for name in names)
+    for path in core_dir.glob("V*.sql"):
+        assert "reference_note" not in path.read_text(encoding="utf-8").lower()
+    versions = [version for version, _, _, _, _ in migrate.list_migrations(core_dir)]
+    assert "V24" in versions
+    assert all(not version.startswith("module:") for version in versions)
+    module = load_manifest(REPO).get("reference")
+    assert module.enabled is False
+    assert module.lifecycle.migrate == "modules/reference/migrations/V1__reference_note.sql"
+    assert module.compatibility.schema == "V24"
+    assert not module.lifecycle.migrate.startswith("sql/migrations/")
 
 
 def test_shipped_reference_module_is_default_off_and_uses_no_external_inference():

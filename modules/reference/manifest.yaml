@@ -20,7 +20,7 @@ data_exposure:
     Bytes sent are not measured yet.
 lifecycle:
   install: Copy modules/reference and leave enabled false.
-  migrate: sql/migrations/V25__reference_note.sql
+  migrate: modules/reference/migrations/V1__reference_note.sql
   disable: Set enabled to false. Stored conversations stay.
   remove: Drop table reference_note only.
 evaluation:
@@ -29,7 +29,7 @@ evaluation:
   limits: A copyable fixture. It does not answer questions and it does not call a model.
 compatibility:
   core: "1.0.2"
-  schema: V25
+  schema: V24
 provenance:
   rule: Each reference_note row stores source_turn_id, the conversations.id it came from.
   turn_id: source_turn_id

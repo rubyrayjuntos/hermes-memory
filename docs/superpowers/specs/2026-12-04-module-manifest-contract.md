@@ -44,9 +44,9 @@ Checked against this tree. **Supported** means the loader stores the field and a
 | `resources` | The installer and `hermes-memory-doctor` print `ram`, `vram`, `cpu`, and `disk` from the file. Values are not measured yet. | Supported |
 | `external_inference` | `uses` is `yes` or `no`, plus `which`. The reference module is `uses: no`. A password in `which` is refused. | Supported |
 | `data_exposure` | The installer and the doctor print `leaves_machine` as written. Bytes that leave the machine are not measured yet. | Supported |
-| `lifecycle` | `install`, `migrate`, `disable`, and `remove` are required text. Migrate runs the module SQL only when `enabled` is true. Disable does not delete conversations. | Supported |
+| `lifecycle` | `install`, `migrate`, `disable`, and `remove` are required text. `migrate` is a file under `modules/<name>/`, not `sql/migrations`. It runs only when `enabled` is true and is recorded in `migration_history`. Disable does not delete conversations. | Supported |
 | `evaluation` | `results`, `benefit`, and `limits` are required. `results` may be empty until a run exists. | Supported |
-| `compatibility` | `core` and `schema` are required. The reference module pins `schema: V25`. | Supported |
+| `compatibility` | `core` and `schema` are required. The reference module pins core schema `V24`. Its own apply is `module:reference:V1` in `migration_history`, not a core `V` file. | Supported |
 | `provenance` | `rule` is required. `span_id`, `turn_id`, `file_path`, and `hash` are optional. | Supported |
 | `table` | `hermes-memory-doctor` reports drift when this relation is missing. | Supported |
 | batched writes | Not a manifest field. The module interface does not take a batch yet. | Planned |
@@ -95,7 +95,7 @@ data_exposure:
     Bytes sent off the machine are not measured yet.
 lifecycle:
   install: whole-plugin hermes-memory-install
-  migrate: sql/migrations through V25, not a separate core module file
+  migrate: sql/migrations through V24, not a module file
   disable: config flags, not a module operation
   remove: whole-plugin uninstall
 evaluation:
@@ -109,7 +109,7 @@ evaluation:
     ingest, not its own module.
 compatibility:
   core: "1.0.2"
-  schema: V25
+  schema: V24
 provenance:
   rule: >
     Claim rows point at evidence spans (V18). Conversation text stays
@@ -135,6 +135,6 @@ Support inside that example, field by field:
 
 ## Reference module
 
-The fixture module is [`modules/reference`](../../../modules/reference/README.md). A contributor copies that directory instead of editing the core. It has its own `capability`, a short `memory_types` list, and `external_inference.uses: no`. `evaluation.results` is empty until a run exists, and the benefit line says **not measured yet**. `enabled` is `false`.
+The fixture module is [`modules/reference`](../../../modules/reference/README.md). A contributor copies that directory instead of editing the core. It has its own `capability`, a short `memory_types` list, and `external_inference.uses: no`. `evaluation.results` is empty until a run exists, and the benefit line says **not measured yet**. `enabled` is `false`. Its table migration is `modules/reference/migrations/V1__reference_note.sql`. Core migrate does not run that file. Enabling the module applies it and records `module:reference:V1` in `migration_history`.
 
 `hermes-memory-install` (through the front door) and `hermes-memory-doctor` show `resources` and `data_exposure` from that manifest. They do not keep a second copy of those claims in code. The visualizer page that will show the same lines is still Sprint 2.

@@ -21,6 +21,7 @@ from hermes_memory.module_doctor import (
     conversation_count,
     doctor_connection,
     install_module,
+    module_history_version,
     open_eval_database,
     prepare_eval_database,
     set_module_enabled,
@@ -87,6 +88,8 @@ def test_install_enable_migrate_rollback_and_drift(hermes_test_dsn: str, tmp_pat
 
         off = load_manifest_text(manifest_path.read_text(encoding="utf-8"), source=str(manifest_path))
         assert off.enabled is False
+        quiet = doctor_connection(load_manifest(tmp_path), conn)
+        assert "drift:" not in quiet
         with pytest.raises(ManifestError, match="enabled"):
             install_module(manifest_path, conn, repo_root=REPO)
 
@@ -96,6 +99,12 @@ def test_install_enable_migrate_rollback_and_drift(hermes_test_dsn: str, tmp_pat
         install_module(manifest_path, conn, repo_root=REPO)
         present = conn.execute("SELECT to_regclass('public.reference_note')").fetchone()
         assert present is not None and present[0] is not None
+        recorded = conn.execute(
+            "SELECT version FROM migration_history WHERE version = %s",
+            (module_history_version(enabled),),
+        ).fetchone()
+        assert recorded is not None
+        assert recorded[0] == "module:reference:V1"
 
         healthy = doctor_connection(load_manifest(tmp_path), conn)
         assert "RAM: not measured yet" in healthy
@@ -131,6 +140,54 @@ def test_install_enable_migrate_rollback_and_drift(hermes_test_dsn: str, tmp_pat
     finally:
         conn.close()
         prepare_eval_database(hermes_test_dsn, EVAL_NAME, drop_only=True)
+
+
+@pytest.mark.integration
+def test_core_migrate_with_module_off_creates_no_reference_note(hermes_test_dsn: str):
+    """Core migrate applies sql/migrations only. The reference module stays off."""
+    import subprocess
+    import sys
+    from urllib.parse import urlsplit
+
+    _refuse_forbidden_port(hermes_test_dsn)
+    name = "manifest_core_off_eval"
+    eval_dsn = _with_database(hermes_test_dsn, name)
+    try:
+        prepare_eval_database(hermes_test_dsn, name)
+    except psycopg.OperationalError:
+        pytest.skip("postgres not available")
+    password = urlsplit(eval_dsn).password or ""
+    try:
+        result = subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "migrate.py"), "--dsn", eval_dsn],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        detail = (result.stderr or "").replace(password, "***") if password else (result.stderr or "")
+        code = result.returncode
+        assert code == 0, f"core migrate failed: {detail[-400:]}"
+        module = load_manifest(REPO).get("reference")
+        assert module.enabled is False
+        conn = open_eval_database(eval_dsn)
+        try:
+            present = conn.execute("SELECT to_regclass('public.reference_note')").fetchone()
+            assert present is not None and present[0] is None
+            versions = [row[0] for row in conn.execute("SELECT version FROM migration_history").fetchall()]
+            assert "V1" in versions
+            assert "V24" in versions
+            assert "module:reference:V1" not in versions
+            report = doctor_connection(load_manifest(REPO), conn)
+            assert "drift:" not in report
+            assert "RAM: not measured yet" in report
+        finally:
+            conn.close()
+    finally:
+        try:
+            prepare_eval_database(hermes_test_dsn, name, drop_only=True)
+        except Exception:
+            pass
 
 
 def test_doctor_cli_refuses_forbidden_ports_without_printing_a_secret(capsys):

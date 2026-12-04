@@ -7,6 +7,8 @@ Turning a module off does not delete conversation rows.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -109,6 +111,21 @@ def _assert_connection_is_eval(connection) -> None:
         ])
 
 
+_MODULE_SQL = re.compile(r"^V[1-9][0-9]*__[A-Za-z0-9_]+\.sql$")
+
+
+def module_history_version(module: ModuleDeclaration) -> str:
+    """Key stored in ``migration_history``. It is not a core ``V`` number."""
+    filename = Path(module.lifecycle.migrate).name
+    if not _MODULE_SQL.fullmatch(filename):
+        raise ManifestError([
+            f"{module.source}: lifecycle.migrate file must be named V<number>__<name>.sql "
+            "inside the module directory."
+        ])
+    number = filename.split("__", 1)[0]
+    return f"module:{module.name}:{number}"
+
+
 def migration_path(module: ModuleDeclaration, repo_root: Path) -> Path:
     relative = Path(module.lifecycle.migrate)
     if relative.is_absolute() or ".." in relative.parts or relative.suffix != ".sql":
@@ -142,12 +159,47 @@ def install_module(manifest_path: Path, connection, *, repo_root: Path) -> None:
             "Stored conversations stay."
         ])
     _assert_connection_is_eval(connection)
+    version = module_history_version(module)
     script = migration_path(module, repo_root).read_text(encoding="utf-8")
-    from psycopg import ClientCursor
+    checksum = hashlib.sha256(script.encode("utf-8")).hexdigest()
+    _ensure_history(connection)
+    existing = connection.execute(
+        "SELECT checksum FROM migration_history WHERE version = %s",
+        (version,),
+    ).fetchone()
+    if existing is not None and existing[0] and existing[0] != checksum:
+        raise ManifestError([
+            f"module '{module.name}' migration {version} is already in migration_history "
+            "with a different file. Add a new V file instead of editing the applied one."
+        ])
+    if existing is None:
+        from psycopg import ClientCursor
 
-    with ClientCursor(connection) as cursor:
-        cursor.execute(script)
+        with ClientCursor(connection) as cursor:
+            cursor.execute(script)
+        connection.execute(
+            """
+            INSERT INTO migration_history (version, filename, checksum, execution_time_ms)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (version) DO NOTHING
+            """,
+            (version, module.lifecycle.migrate, checksum, 0),
+        )
     connection.commit()
+
+
+def _ensure_history(connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS migration_history (
+            version TEXT PRIMARY KEY,
+            filename TEXT NOT NULL,
+            checksum TEXT,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            execution_time_ms INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
 
 
 def set_module_enabled(manifest_path: Path, enabled: bool) -> None:
@@ -173,15 +225,30 @@ def conversation_count(connection) -> int:
     return int(row[0])
 
 
-def doctor_lines(module: ModuleDeclaration, *, table_present: bool) -> str:
+def module_migration_recorded(connection, module: ModuleDeclaration) -> bool:
+    history = connection.execute("SELECT to_regclass('public.migration_history')").fetchone()
+    if history is None or history[0] is None:
+        return False
+    row = connection.execute(
+        "SELECT 1 FROM migration_history WHERE version = %s",
+        (module_history_version(module),),
+    ).fetchone()
+    return row is not None
+
+
+def doctor_lines(module: ModuleDeclaration, *, table_present: bool, expect_table: bool) -> str:
     body = render_resource_report(module).rstrip("\n")
-    if table_present:
-        return body
-    return f"{body}\ndrift: module {module.name} table {module.table} is missing"
+    if expect_table and not table_present:
+        return f"{body}\ndrift: module {module.name} table {module.table} is missing"
+    return body
 
 
 def doctor_connection(manifest: LoadedManifest, connection) -> str:
-    """Quote each module's resources and report drift when its table is missing."""
+    """Quote resources. Drift means an enabled or already-migrated module lost its table.
+
+    A module that is off and has no ``migration_history`` row is not drift when
+    its table is absent. Core migrate does not create that table.
+    """
     _assert_connection_is_eval(connection)
     parts: list[str] = []
     for module in manifest.modules():
@@ -190,7 +257,12 @@ def doctor_connection(manifest: LoadedManifest, connection) -> str:
             (f"public.{module.table}",),
         ).fetchone()
         present = row is not None and row[0] is not None
-        parts.append(doctor_lines(module, table_present=present))
+        recorded = module_migration_recorded(connection, module)
+        parts.append(doctor_lines(
+            module,
+            table_present=present,
+            expect_table=module.enabled or recorded,
+        ))
     return "\n".join(parts) + ("\n" if parts else "")
 
 
