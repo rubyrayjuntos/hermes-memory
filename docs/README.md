@@ -11,6 +11,7 @@ status lives only in the files below — not on the wiki, not in archived sprint
 | The public plan (sprints, flags, what is off) | [ROADMAP.md](../ROADMAP.md) |
 | The seven principles | [PRINCIPLES.md](../PRINCIPLES.md) |
 | How to contribute | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| How to add a module | [contributing/adding-a-module.md](contributing/adding-a-module.md) |
 | What a module declares | [module manifest contract](superpowers/specs/2026-12-04-module-manifest-contract.md) |
 | Sprint 2 modules page (fixture until Sprint 1 loader) | [modules visualizer](superpowers/specs/2026-12-04-sprint2-modules-visualizer-design.md) |
 | Tiered-injection measurements | [evals/README.md](evals/README.md) |
