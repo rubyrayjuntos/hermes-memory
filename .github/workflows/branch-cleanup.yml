@@ -1,0 +1,42 @@
+# Weekly branch cleanup. Dry-run unless a maintainer opts in.
+# Deletion happens only when workflow_dispatch input `delete` is true,
+# or the repository variable BRANCH_CLEANUP_DELETE is the string true.
+# That variable starts unset, so the Monday run only reports.
+name: branch-cleanup
+
+on:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: "Delete merged branches. Leave this off to report only."
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: report or delete merged branches
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clean merged branches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH_CLEANUP_INPUT_DELETE: ${{ inputs.delete }}
+          BRANCH_CLEANUP_DELETE: ${{ vars.BRANCH_CLEANUP_DELETE }}
+        run: python scripts/branch_cleanup.py
