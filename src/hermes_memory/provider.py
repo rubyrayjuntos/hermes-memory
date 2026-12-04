@@ -60,6 +60,12 @@ SECRET_RE = re.compile(r"api[_-]?key|secret|password|BEGIN PRIVATE", re.I)
 SHUTDOWN_DRAIN_S = 5.0
 OUTBOX_ADD_TIMEOUT_S = 2.0
 OUTBOX_REPLAY_INTERVAL_S = 30.0
+# Hung-load cap for the in-flight ONNX session. Not the expected startup cost:
+# a cached nomic session finishes well under this, and the load overlaps DB init.
+# A short fail-open (the old 4s embed warmup) let initialize return while the
+# session was still constructing, so the first prefetch paid that cost inside
+# prefetch_timeout_s and came back empty.
+EMBED_WARMUP_JOIN_S = 15.0
 
 
 def _is_missing_embed_version_schema(exc: BaseException) -> bool:
@@ -137,6 +143,13 @@ class HybridAgeMemoryProvider(MemoryProvider):
         self._unavailable_reason = ""
         self._last_turn_id: Dict[str, int] = {}
         self._session_end_callbacks = 0
+        # Timeout is not an empty recall: same "" return, different marker.
+        self.prefetch_timeouts = 0
+        self.last_prefetch_outcome = ""
+        self.warmup_timing: Dict[str, float] = {}
+        self._embed_warm_task: Optional[asyncio.Task] = None
+        self._warmup_vec: Optional[list] = None
+        self._warmup_embed_s = 0.0
 
     # -- identity -------------------------------------------------------------
 
@@ -197,16 +210,24 @@ class HybridAgeMemoryProvider(MemoryProvider):
             )
 
             try:
+                try:
+                    # Schedule the ONNX load before DB init so the two overlap.
+                    self._run(self._astart_embed_warm(), timeout=1.0)
+                except Exception:
+                    logger.warning(
+                        "hybrid-age embed warmup schedule failed", exc_info=True
+                    )
                 self._run(self._ainit(), timeout=8.0)
             except Exception as exc:
                 logger.warning("hybrid-age init incomplete: %s", exc, exc_info=True)
                 self._abandon_incomplete_init()
                 return
             try:
-                # Warm up embeddings so the first prefetch is fast.
-                self._run(self.embedder.embed_text("warmup"), timeout=4.0)
+                self._run(self._awarm_prefetch(), timeout=EMBED_WARMUP_JOIN_S)
             except Exception as exc:
-                logger.warning("hybrid-age embed warmup failed: %s", exc, exc_info=True)
+                logger.warning(
+                    "hybrid-age prefetch warmup failed: %s", exc, exc_info=True
+                )
 
             self._initialized = True
             logger.info(
@@ -221,6 +242,20 @@ class HybridAgeMemoryProvider(MemoryProvider):
         """Undo a failed initialize() so a later call can retry. Does not raise."""
         self._initialized = False
         self.store = None
+        task = getattr(self, "_embed_warm_task", None)
+        if (
+            task is not None
+            and self._loop is not None
+            and self._loop.is_running()
+            and not task.done()
+        ):
+            try:
+                self._loop.call_soon_threadsafe(task.cancel)
+            except Exception:
+                logger.debug(
+                    "embed warmup cancel after incomplete init failed", exc_info=True
+                )
+        self._embed_warm_task = None
         if self.pool is not None and self._loop is not None and self._loop.is_running():
             try:
                 asyncio.run_coroutine_threadsafe(
@@ -1216,6 +1251,82 @@ class HybridAgeMemoryProvider(MemoryProvider):
 
     # -- prefetch ----------------------------------------------------------------
 
+    def _mark_prefetch_timeout(self, query: str, *, hybrid: bool = False) -> None:
+        """Log a timed-out prefetch and count it. The return value stays ""."""
+        count = getattr(self, "prefetch_timeouts", 0) + 1
+        self.prefetch_timeouts = count
+        self.last_prefetch_outcome = "timeout"
+        kind = "hybrid prefetch timeout" if hybrid else "prefetch timeout"
+        logger.warning("%s query=%r timeouts=%s", kind, (query or "")[:80], count)
+
+    async def _astart_embed_warm(self) -> None:
+        """Queue the embedder load. Returns before the load finishes."""
+        task = getattr(self, "_embed_warm_task", None)
+        if task is None or task.done():
+            self._embed_warm_task = asyncio.create_task(self._awarm_embedder())
+
+    async def _awarm_embedder(self) -> None:
+        t0 = time.perf_counter()
+        vec = None
+        try:
+            if self.embedder is not None:
+                vec = await self.embedder.embed_text("warmup", as_query=True)
+                if vec is None:
+                    logger.warning("hybrid-age embed warmup produced no vector")
+        except Exception:
+            logger.warning("hybrid-age embed warmup failed", exc_info=True)
+        self._warmup_vec = vec
+        self._warmup_embed_s = time.perf_counter() - t0
+
+    async def _awarm_db(self) -> None:
+        """Open a pool connection and run one vector probe before the first prefetch."""
+        pool = self.pool
+        if pool is not None and hasattr(pool, "acquire"):
+            try:
+                async with pool.acquire() as conn:
+                    fetch = getattr(conn, "fetchval", None)
+                    if callable(fetch):
+                        await fetch("SELECT 1")
+            except Exception:
+                logger.warning("hybrid-age connection warmup failed", exc_info=True)
+        vec = getattr(self, "_warmup_vec", None)
+        store = self.store
+        if vec and store is not None and hasattr(store, "vector_search"):
+            try:
+                await store.vector_search(
+                    vec_to_literal(vec),
+                    int(self.config.vector_k),
+                    agent_identity=self._agent_identity or None,
+                )
+            except Exception:
+                logger.warning("hybrid-age search warmup failed", exc_info=True)
+
+    async def _awarm_prefetch(self) -> None:
+        """Finish the in-flight embed load, then warm the connection and one search."""
+        t0 = time.perf_counter()
+        task = getattr(self, "_embed_warm_task", None)
+        if task is None:
+            task = asyncio.create_task(self._awarm_embedder())
+            self._embed_warm_task = task
+        try:
+            await task
+        except Exception:
+            logger.warning("hybrid-age embed warmup failed", exc_info=True)
+        db_t = time.perf_counter()
+        await self._awarm_db()
+        db_s = time.perf_counter() - db_t
+        self.warmup_timing = {
+            "embed_s": float(getattr(self, "_warmup_embed_s", 0.0)),
+            "db_s": db_s,
+            "blocked_s": time.perf_counter() - t0,
+        }
+        logger.info(
+            "hybrid-age warmup embed_s=%.3f db_s=%.3f blocked_s=%.3f",
+            self.warmup_timing["embed_s"],
+            self.warmup_timing["db_s"],
+            self.warmup_timing["blocked_s"],
+        )
+
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         """Sync recall. Never raises — returns "" on any failure."""
         if not (query or "").strip():
@@ -1223,8 +1334,12 @@ class HybridAgeMemoryProvider(MemoryProvider):
         try:
             result = self._run(self._aprefetch(query), timeout=self.config.prefetch_timeout_s + 1.0)
             return result or ""
+        except TimeoutError:
+            self._mark_prefetch_timeout(query)
+            return ""
         except Exception:
             # Read-path failure. Same return as empty recall (""). Log is the distinguish.
+            self.last_prefetch_outcome = "error"
             logger.exception("prefetch failed")
             return ""
 
@@ -1274,7 +1389,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 paths: List[dict] = []
                 t_graph = time.perf_counter()
         except TimeoutError:
-            logger.warning("prefetch timeout query=%r", query[:80])
+            self._mark_prefetch_timeout(query)
             return ""
 
         from .provider_helpers import format_span_injection, span_ref
@@ -1306,7 +1421,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 async with asyncio.timeout_at(deadline):
                     fetched_rows = await fetcher(extra_ids)
             except TimeoutError:
-                logger.warning("prefetch timeout query=%r", query[:80])
+                self._mark_prefetch_timeout(query)
                 return ""
             for row in fetched_rows:
                 try:
@@ -1388,7 +1503,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
                     hit_turn_ids = [s["turn_id"] for s in selected if s.get("turn_id")]
                     neighbor_map = await neighbor_fetcher(hit_turn_ids)
             except TimeoutError:
-                logger.warning("prefetch timeout query=%r", query[:80])
+                self._mark_prefetch_timeout(query)
                 return ""
             except Exception:
                 logger.exception("neighbor fetch failed")
@@ -1419,7 +1534,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 async with asyncio.timeout_at(deadline):
                     await self._aspan_overlays(selected)
             except TimeoutError:
-                logger.warning("prefetch timeout query=%r", query[:80])
+                self._mark_prefetch_timeout(query)
                 return ""
         from .tokens import injection_token_cap
 
@@ -1441,9 +1556,10 @@ class HybridAgeMemoryProvider(MemoryProvider):
                     total_token_budget=injection_token_cap(self.config.max_tokens),
                 )
             except TimeoutError:
-                logger.warning("hybrid prefetch timeout query=%r", query[:80])
+                self._mark_prefetch_timeout(query, hybrid=True)
                 return ""
             except Exception:
+                self.last_prefetch_outcome = "error"
                 logger.exception("hybrid prefetch failed")
                 return ""
         else:
@@ -1466,6 +1582,9 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 )
         if not (block or "").strip():
             logger.info("prefetch empty recall")
+            self.last_prefetch_outcome = "empty"
+        else:
+            self.last_prefetch_outcome = "ok"
         graph_n = sum(len(s.get("paths") or []) for s in selected)
         logger.info(
             "prefetch seeds=%d graph=%d kept=%d chars=%d "
