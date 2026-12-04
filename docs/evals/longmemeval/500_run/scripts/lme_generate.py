@@ -26,15 +26,13 @@ output), leaving everything already written intact.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import re
 import sys
-import time
 from pathlib import Path
 
-sys.path.insert(0, "/home/rswan/Documents/Codex/hermes-memory/src")
-sys.path.insert(0, "/home/rswan/.hermes/profiles/linkibinki/cache/scratch")
+import lme_paths
+
+lme_paths.ensure_import_paths()
 
 from lme_openrouter_client import (  # noqa: E402
     ANSWER_MODEL,
@@ -43,11 +41,10 @@ from lme_openrouter_client import (  # noqa: E402
     call_openrouter,
 )
 
-DATASET_PATH = "/home/rswan/Documents/Codex/LongMemEval/data/longmemeval_s_cleaned.json"
-INGEST_CHECKPOINT = "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_full_ingest_checkpoint.json"
-SUBSET_50_PATH = "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_fullcontext_50_subset.json"
-TRACE_DIR = Path("/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_traces")
-TRACE_DIR.mkdir(exist_ok=True)
+DATASET_PATH = lme_paths.dataset_path()
+SUBSET_50_PATH = lme_paths.SUBSET_50_PATH
+TRACE_DIR = lme_paths.TRACE_DIR
+TRACE_DIR.mkdir(parents=True, exist_ok=True)
 
 GEN_LENGTH = 500  # matches run_generation.py's non-CoT default
 

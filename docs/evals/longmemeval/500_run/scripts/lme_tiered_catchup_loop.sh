@@ -5,13 +5,24 @@
 # already-done question_ids), so a crash/restart of THIS loop loses
 # nothing either.
 set -u
-cd /home/rswan/.hermes/profiles/linkibinki/cache/scratch
-export OPENROUTER_API_KEY="$(grep '^OPENROUTER_API_KEY=' ~/.hermes/.env | cut -d= -f2-)"
-export HYBRID_AGE_DSN="$(cat /tmp/.eval_dsn_longmemeval_500)"
-export HYBRID_AGE_DSN_LINKIBINKI="$HYBRID_AGE_DSN"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+RUN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$SCRIPT_DIR"
+
+export LME_ARTIFACT_DIR="${LME_ARTIFACT_DIR:-$RUN_DIR/artifacts}"
+CHECKPOINT="${LME_INGEST_CHECKPOINT:-$LME_ARTIFACT_DIR/lme_full_ingest_checkpoint.json}"
+
+if [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
+    echo "OPENROUTER_API_KEY must be set in the environment" >&2
+    exit 1
+fi
+if [[ -z "${HYBRID_AGE_DSN:-}${HYBRID_AGE_DSN_LINKIBINKI:-}" ]]; then
+    echo "HYBRID_AGE_DSN (or HYBRID_AGE_DSN_LINKIBINKI) must be set" >&2
+    exit 1
+fi
 
 while true; do
-    DONE_COUNT=$(python3 -c "import json; print(len(json.load(open('lme_full_ingest_checkpoint.json'))['done']))" 2>/dev/null || echo 0)
+    DONE_COUNT=$(python3 -c "import json, pathlib; p=pathlib.Path(r'''$CHECKPOINT'''); print(len(json.loads(p.read_text())['done']) if p.exists() else 0)" 2>/dev/null || echo 0)
     echo "=== $(date -Iseconds) catch-up pass, ingest has $DONE_COUNT/500 done ==="
 
     python3 lme_generate_tiered.py --condition tiered_off

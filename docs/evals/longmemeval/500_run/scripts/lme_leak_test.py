@@ -12,13 +12,16 @@ show up.
 import json
 import sys
 
-sys.path.insert(0, "/home/rswan/Documents/Codex/hermes-memory/src")
+import lme_paths
+
+lme_paths.ensure_import_paths()
 
 from hermes_memory.config import load_config  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
 
-DATASET_PATH = "/home/rswan/Documents/Codex/LongMemEval/data/longmemeval_s_cleaned.json"
-CHECKPOINT_PATH = "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_full_ingest_checkpoint.json"
+DATASET_PATH = lme_paths.dataset_path()
+CHECKPOINT_PATH = lme_paths.CHECKPOINT_PATH
+LEAK_RESULTS_PATH = lme_paths.LEAK_RESULTS_PATH
 
 
 def main():
@@ -66,11 +69,10 @@ def main():
             )
 
     provider.shutdown()
-    json.dump(results, open(
-        "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_leak_test_results.json", "w"
-    ), indent=2)
+    LEAK_RESULTS_PATH.write_text(json.dumps(results, indent=2))
     n_leaks = sum(1 for r in results if r["leaked_fragment_count"] > 0)
-    print(f"\nTOTAL: {len(results)} pairs tested, {n_leaks} leaked.")
+    print(f"\nTOTAL: {len(results)} pairs tested, {n_leaks} leaked "
+          f"(wrote {LEAK_RESULTS_PATH}).")
 
 
 if __name__ == "__main__":

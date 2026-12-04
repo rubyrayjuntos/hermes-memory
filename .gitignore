@@ -31,6 +31,9 @@ Thumbs.db
 .worktrees/
 ui/graph-explorer/node_modules/
 
+# LongMemEval 500-run local artifacts (checkpoints, traces, ledgers)
+docs/evals/longmemeval/500_run/artifacts/
+
 # lockfile policy undecided — do not commit until decided
 uv.lock
 

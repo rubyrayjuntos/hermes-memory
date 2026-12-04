@@ -7,12 +7,12 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import asyncpg
 
 from .age_cypher import (
-    _check_label,
     _savepoint_name,
-    age_props,
-    age_str,
-    cypher_call,
+    cypher_statement,
+    edge_merge_body,
+    vertex_merge_body,
 )
+from .write_outcome import note_graph_write_failed
 
 logger = logging.getLogger("hybrid_age.store")
 
@@ -49,44 +49,20 @@ class StoreMergeMixin:
                                     continue
                                 key_prop = "path" if "path" in props else "name"
                                 non_key = {k: v for k, v in props.items() if k != key_prop}
-                                # AGE 1.6 has no ON CREATE SET / ON MATCH SET;
-                                # MERGE on the minimal key, then SET only mutable
-                                # props. For Concept weight/created_at we use
-                                # ON-CREATE semantics (coalesce) so accumulated
-                                # weight and original created_at are not reset.
-                                if not non_key:
-                                    cypher = (
-                                        f"MERGE (v:{_check_label(label)} {{{key_prop}: {age_str(name)}}}) RETURN id(v)"
-                                    )
-                                else:
-                                    set_parts = []
-                                    for k, v in non_key.items():
-                                        if k in ("weight", "created_at"):
-                                            # preserve existing value if present
-                                            if isinstance(v, bool):
-                                                lit = str(v).lower()
-                                            elif isinstance(v, (int, float)):
-                                                lit = str(v)
-                                            else:
-                                                lit = age_str(v)
-                                            set_parts.append(f"v.{k} = coalesce(v.{k}, {lit})")
-                                        else:
-                                            if isinstance(v, bool):
-                                                lit = str(v).lower()
-                                            elif isinstance(v, (int, float)):
-                                                lit = str(v)
-                                            else:
-                                                lit = age_str(v)
-                                            set_parts.append(f"v.{k} = {lit}")
-                                    set_clause = ", ".join(set_parts)
-                                    cypher = (
-                                        f"MERGE (v:{_check_label(label)} {{{key_prop}: {age_str(name)}}})\n"
-                                        f"SET {set_clause}\n"
-                                        f"RETURN id(v)"
-                                    )
-                                row = await conn.fetchrow(
-                                    f"SELECT * FROM {cypher_call(graph, cypher)} AS (id agtype)"
+                                # AGE 1.6 has no ON CREATE SET / ON MATCH SET.
+                                # MERGE on the minimal key, then SET mutable props.
+                                # weight/created_at keep the first value (coalesce).
+                                # String values are agtype parameters, not inlined.
+                                body, params = vertex_merge_body(
+                                    label,
+                                    key_prop,
+                                    name,
+                                    non_key,
+                                    mode="assign",
+                                    coalesce_keys=frozenset({"weight", "created_at"}),
                                 )
+                                sql, args = cypher_statement(graph, body, "id agtype", params)
+                                row = await conn.fetchrow(sql, *args)
                                 await conn.execute(f"RELEASE SAVEPOINT {sp}")
                                 if row is not None:
                                     raw = row["id"]
@@ -97,7 +73,7 @@ class StoreMergeMixin:
                                         results.append(None)
                                 else:
                                     results.append(None)
-                            except Exception:
+                            except Exception as exc:
                                 try:
                                     await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
                                 except asyncpg.PostgresError:
@@ -107,14 +83,18 @@ class StoreMergeMixin:
                                 except asyncpg.PostgresError:
                                     pass
                                 logger.warning("vertex MERGE failed %s", props, exc_info=True)
+                                note_graph_write_failed(exc)
                                 results.append(None)
-                except Exception:
+                except Exception as exc:
                     logger.warning("batch txn failed wholesale", exc_info=True)
                     # Pad only the remainder of THIS chunk (items before the txn's
                     # first failure may already have appended results).
                     expected = start + len(chunk_items)
-                    if len(results) < expected:
-                        results.extend([None] * (expected - len(results)))
+                    missing = expected - len(results)
+                    for _ in range(missing):
+                        note_graph_write_failed(exc)
+                    if missing:
+                        results.extend([None] * missing)
         return results
 
     async def merge_edges_batched(
@@ -140,18 +120,13 @@ class StoreMergeMixin:
                             await conn.execute(f"SAVEPOINT {sp}")
                             try:
                                 props = (edge_props or {}).get((label, src, dst), {})
-                                props_str = f" SET e += {age_props(props)}" if props else ""
-                                cypher = (
-                                    f"MATCH (a), (b) WHERE id(a) = {int(src)} AND id(b) = {int(dst)} "
-                                    f"MERGE (a)-[e:{_check_label(label)}]->(b){props_str} RETURN id(e)"
-                                )
-                                row = await conn.fetchrow(
-                                    f"SELECT * FROM {cypher_call(graph, cypher)} AS (id agtype)"
-                                )
+                                body, params = edge_merge_body(label, src, dst, props)
+                                sql, args = cypher_statement(graph, body, "id agtype", params)
+                                row = await conn.fetchrow(sql, *args)
                                 await conn.execute(f"RELEASE SAVEPOINT {sp}")
                                 if row is not None:
                                     done += 1
-                            except Exception:
+                            except Exception as exc:
                                 try:
                                     await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
                                 except asyncpg.PostgresError:
@@ -161,8 +136,10 @@ class StoreMergeMixin:
                                 except asyncpg.PostgresError:
                                     pass
                                 logger.warning("edge MERGE failed", exc_info=True)
-                except Exception:
+                                note_graph_write_failed(exc)
+                except Exception as exc:
                     logger.warning("edge batch txn failed", exc_info=True)
+                    note_graph_write_failed(exc)
         return done
 
 

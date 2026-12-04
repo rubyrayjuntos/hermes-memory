@@ -125,14 +125,25 @@ meaningful); will be reported in the completion commit.
 
 ## Reproducing
 
-All generation/judging scripts are in `scripts/`. They assume:
-- `HYBRID_AGE_DSN` / `HYBRID_AGE_DSN_LINKIBINKI` pointing at the eval
-  database described above.
-- `OPENROUTER_API_KEY` in the environment.
-- The LongMemEval repo checked out at `9e0b455f` with
-  `data/longmemeval_s_cleaned.json` present.
+All generation/judging scripts are in `scripts/`. Paths are resolved via
+`lme_paths.py` (repo-relative + env overrides) — nothing hard-codes a
+developer home directory.
 
-Run order: `lme_full_ingest.py` (ingest, resumable) →
+Required environment:
+- `HYBRID_AGE_DSN` / `HYBRID_AGE_DSN_LINKIBINKI` pointing at the eval
+  database described above (name must contain `_eval`).
+- `OPENROUTER_API_KEY` in the environment.
+- `LME_DATASET_PATH` pointing at LongMemEval `@ 9e0b455f`
+  `data/longmemeval_s_cleaned.json` (or place that checkout next to this
+  repo so the default sibling lookup finds it).
+
+Optional overrides (default under `docs/evals/longmemeval/500_run/artifacts/`):
+`LME_ARTIFACT_DIR`, `LME_INGEST_CHECKPOINT`, `LME_TRACE_DIR`,
+`LME_JUDGE_DIR`, `LME_LEDGER_DIR`, `HERMES_MEMORY_SRC`.
+
+Run order: `lme_full_ingest.py` (ingest, resumable; stamps
+`haystack_dates` onto each turn, fail-closes on drain timeout, deletes
+partial owner rows before retry) →
 `lme_generate.py --condition no_memory` / `--condition full_context` →
 `lme_generate_tiered.py --condition tiered_off` / `--condition tiered_on`
 (only processes questions the ingest checkpoint shows as landed) →

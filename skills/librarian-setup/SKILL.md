@@ -1,7 +1,7 @@
 ---
 name: librarian-setup
 description: "Walks hybrid-age setup; user seeds memory in chat."
-version: 0.1.0
+version: 1.0.1
 author: Ray Swan (rubyrayjuntos)
 license: MIT
 platforms: [linux, macos]
@@ -89,7 +89,9 @@ correct. Fail = status + Ollama; empty prefetch is a signal, not a guess.
 
 ⑨ **Why (only if they ask).** Vector = nearby chunks. Graph = the walk those
 turns just created. Fountain `http://127.0.0.1:7890/api/librarian/pane` is
-optional (Garden: drag to orbit). Recall must work with the pane closed.
+optional (Garden: drag to orbit) and is a browser page. Do not attach that
+address with `@url`; Hermes blocks loopback there. The in-Hermes Graph page
+is experimental and off by default. Recall must work with the pane closed.
 
 ## Pitfalls
 

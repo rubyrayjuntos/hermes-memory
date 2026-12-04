@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 from typing import List, Optional, Sequence
 
 logger = logging.getLogger("hybrid_age.embed")
@@ -53,6 +54,8 @@ class Embedder:
         self.dim = dim
         self._local = is_local_embed_url(self.url)
         self._fe = None  # lazy TextEmbedding
+        # Construction is the cold cost. Concurrent first embeds must share it.
+        self._load_lock = threading.Lock()
         self.client = None
         if not self._local:
             from openai import AsyncOpenAI
@@ -74,17 +77,20 @@ class Embedder:
     def _ensure_fastembed(self):
         if self._fe is not None:
             return self._fe
-        try:
-            from fastembed import TextEmbedding
-        except ImportError as exc:
-            raise RuntimeError(
-                "in-process embeddings require the 'fastembed' package "
-                "(pip install hermes-memory / fastembed)"
-            ) from exc
-        model_id = resolve_local_model_id(self.model)
-        logger.info("loading in-process embedder model=%s", model_id)
-        self._fe = TextEmbedding(model_name=model_id)
-        return self._fe
+        with self._load_lock:
+            if self._fe is not None:
+                return self._fe
+            try:
+                from fastembed import TextEmbedding
+            except ImportError as exc:
+                raise RuntimeError(
+                    "in-process embeddings require the 'fastembed' package "
+                    "(pip install hermes-memory / fastembed)"
+                ) from exc
+            model_id = resolve_local_model_id(self.model)
+            logger.info("loading in-process embedder model=%s", model_id)
+            self._fe = TextEmbedding(model_name=model_id)
+            return self._fe
 
     def _embed_local_sync(self, texts: Sequence[str]) -> List[Optional[List[float]]]:
         model = self._ensure_fastembed()

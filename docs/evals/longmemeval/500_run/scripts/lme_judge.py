@@ -15,14 +15,16 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/home/rswan/.hermes/profiles/linkibinki/cache/scratch")
+import lme_paths
+
+lme_paths.ensure_import_paths()
 
 from lme_openrouter_client import JUDGE_MODEL, Ledger, SpendCapHit, call_openrouter  # noqa: E402
 
-DATASET_PATH = "/home/rswan/Documents/Codex/LongMemEval/data/longmemeval_s_cleaned.json"
-TRACE_DIR = Path("/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_traces")
-JUDGE_DIR = Path("/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_judged")
-JUDGE_DIR.mkdir(exist_ok=True)
+DATASET_PATH = lme_paths.dataset_path()
+TRACE_DIR = lme_paths.TRACE_DIR
+JUDGE_DIR = lme_paths.JUDGE_DIR
+JUDGE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def get_anscheck_prompt(task, question, answer, response, abstention=False):

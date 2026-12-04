@@ -22,25 +22,25 @@ owner.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import re
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, "/home/rswan/Documents/Codex/hermes-memory/src")
-sys.path.insert(0, "/home/rswan/.hermes/profiles/linkibinki/cache/scratch")
+import lme_paths
+
+lme_paths.ensure_import_paths()
 
 from hermes_memory.config import load_config  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
 
 from lme_openrouter_client import ANSWER_MODEL, Ledger, SpendCapHit, call_openrouter  # noqa: E402
 
-DATASET_PATH = "/home/rswan/Documents/Codex/LongMemEval/data/longmemeval_s_cleaned.json"
-INGEST_CHECKPOINT = "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_full_ingest_checkpoint.json"
-TRACE_DIR = Path("/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_traces")
-TRACE_DIR.mkdir(exist_ok=True)
+DATASET_PATH = lme_paths.dataset_path()
+INGEST_CHECKPOINT = lme_paths.CHECKPOINT_PATH
+TRACE_DIR = lme_paths.TRACE_DIR
+TRACE_DIR.mkdir(parents=True, exist_ok=True)
 
 GEN_LENGTH = 500
 HISTORY_TEMPLATE = (
