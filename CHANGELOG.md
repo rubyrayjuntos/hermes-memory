@@ -6,6 +6,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Module manifest loader (`src/hermes_memory/module_manifest.py`) and the copyable reference module (`modules/reference`). `enabled` defaults to false. `hermes-memory-doctor` prints RAM, VRAM, and what leaves the machine from the manifest. The reference table is `modules/reference/migrations/V1__reference_note.sql`, applied only when the module is enabled and recorded in `migration_history` as `module:reference:V1`. It is not in the core `sql/migrations` chain. The doctor reports drift when that applied table is missing. Resource figures are not measured yet.
+
 ## [1.0.2] - 2026-12-04
 
 Patch on top of 1.0.1. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` are unchanged. No finished LongMemEval-S 500 score is in this release.

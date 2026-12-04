@@ -1,17 +1,20 @@
 # Module manifest contract
 
-**Status:** contract v0.1, 2026-12-04. Documentation only. The loader does not read these fields yet. Not a schema migration.
+**Status:** contract v0.1, 2026-12-04. The loader in `src/hermes_memory/module_manifest.py` reads `modules/*/manifest.yaml` and refuses unknown keys. The reference module is [`modules/reference`](../../../modules/reference/README.md). Its resource lines are **not measured yet**. Batched writes are not part of this loader.
 
-**Builds on:** the Sprint 0 seam in [the installer design](2026-12-03-installer-cli-design.md) and `Sprint0Manifest` in `src/hermes_memory/librarian_install.py`. Sprint 1 of [ROADMAP.md](../../../ROADMAP.md) is the build. This file is the field list that build has to honor.
+**Builds on:** the Sprint 0 seam in [the installer design](2026-12-03-installer-cli-design.md) and `load_manifest` in `src/hermes_memory/librarian_install.py`. Sprint 1 of [ROADMAP.md](../../../ROADMAP.md) is this build.
 
 **Not this file:** `src/hermes_memory/plugin.yaml` is the Hermes plugin entry (name, version, pip dependencies). It is not a memory-module manifest.
 
 ## What a module declares
 
-Every module, including the core and the planned reference module, declares the fields below. Names are the contract. Unknown keys are refused once a loader exists. Until then, nothing in the install path parses a module file.
+Every module file declares the fields below. Names are the contract. Unknown keys are refused. The installer and the doctor copy `resources` and `data_exposure` from the file. They do not keep a second sentence about RAM, VRAM, or what leaves the machine.
 
 | Field | Meaning |
 |---|---|
+| `name` | Module id. One file, one id. |
+| `slot` | Where the module runs. One of `write`, `retrieval`, `rank`, `background`. |
+| `enabled` | Boolean flag. Shipped modules set `false`. Off is the default. |
 | `capability` | One id for what the module adds, such as `vector-recall` or `lexical-arm`. |
 | `memory_types` | Which of the six types the module reads or writes. The closed list is `episodic`, `semantic`, `documentary`, `preference`, `procedural`, `work`. |
 | `dependencies` | Other module ids, and package or command requirements. Empty if it stands alone. |
@@ -21,26 +24,32 @@ Every module, including the core and the planned reference module, declares the 
 | `lifecycle` | `install`, `migrate`, `disable`, `remove`. Disable keeps stored conversations. Remove drops only that module's rows. |
 | `evaluation` | `results` is a link to a file under `docs/evals/` or an external report. `benefit` is the measured gain. `limits` is what it does not do. |
 | `compatibility` | `core` is the package version. `schema` is the migration id the module expects. |
-| `provenance` | How a derived row points at its evidence (span id, turn id, file path, hash). |
+| `provenance` | How a derived row points at its evidence (span id, turn id, file path, hash). `rule` is required. |
+| `table` | The relation the doctor checks. A missing table is drift. |
 
-`resources` and `data_exposure` are the fields the installer and the visualizer will read. They will not ship a hardcoded sentence about RAM, VRAM, or what leaves the machine. If the manifest says **not measured yet**, that is what the installer and the page show.
+If a manifest says **not measured yet**, that is what the installer and the doctor show.
 
-## What v1.0.1 already does
+## Supported vs planned
 
-Checked against the tree on 2026-12-04. "Planned" means the contract requires it and no loader stores it.
+Checked against this tree. **Supported** means the loader stores the field and a bad value names what to fix. **Planned** means the contract still wants it and this loader does not do it.
 
-| Field | In the code today | Planned |
+| Field | In the code today | Support |
 |---|---|---|
-| `capability` | No module field. Switches live on `HybridAgeConfig`: `retrieval_mode`, `extract_mode`, `tiered_injection`, `work_capture` (`src/hermes_memory/config.py`). | One capability id per module. |
-| `memory_types` | No enum. Some stored rows match a type. See the mapping below. | The six names are the only vocabulary. |
-| `dependencies` | `plugin.yaml` lists pip dependencies for the whole plugin. `ManifestModule` has `name` and `enabled` only. `Sprint0Manifest.modules()` returns `()`. | Per-module dependencies. |
-| `resources` | Not declared. Not measured. | Installer and visualizer read `ram`, `vram`, `cpu`, `disk` from the manifest. |
-| `external_inference` | Not a manifest field. Empty `HYBRID_AGE_EMBED_URL` means in-process embeddings. `extract_mode` defaults to `rules_only`. Setting `HYBRID_AGE_EXTRACT_URL` and `HYBRID_AGE_EXTRACT_MODEL` opts into a model. | `uses: yes` or `uses: no`, plus `which`. |
-| `data_exposure` | Not a field. `_redact_secrets` redacts secrets before the prompt block. Bytes that leave the machine are not measured yet. | The manifest states what leaves. Readers quote that text. |
-| `lifecycle` | `hermes-memory-install` and `hermes-memory-uninstall` act on the whole plugin. Schema migrations run through `V24__noun_label_slug_index.sql` (V4 and V5 were never used). A config flag can turn a behavior off. There is no per-module install, migrate, disable, or remove. | Those four operations, per module. |
-| `evaluation` | [docs/evals/README.md](../../evals/README.md) records tiered injection. No module has an `evaluation` link. | `results`, `benefit`, and `limits`. |
-| `compatibility` | Package version `1.0.1` in `pyproject.toml` and `plugin.yaml`. No per-module core or schema pin. | `core` and `schema`. |
-| `provenance` | Claim evidence and span ids exist (`sql/migrations/V18__claims_evidence.sql`). A manifest block that states the rule does not. Delete propagation for every derived table is a Sprint 1 goal, not a loaded field. | An explicit link from each derived memory to its evidence. |
+| `name` | Required on `modules/*/manifest.yaml`. | Supported |
+| `slot` | One of `write`, `retrieval`, `rank`, `background`. | Supported |
+| `enabled` | Required boolean. `modules/reference/manifest.yaml` sets `false`. | Supported |
+| `capability` | One id per module file. Config switches on `HybridAgeConfig` are unchanged. | Supported |
+| `memory_types` | The six names are the only vocabulary the loader accepts. | Supported |
+| `dependencies` | Per-module list of module ids, packages, commands, or env var names. A missing module id is an error. | Supported |
+| `resources` | The installer and `hermes-memory-doctor` print `ram`, `vram`, `cpu`, and `disk` from the file. Values are not measured yet. | Supported |
+| `external_inference` | `uses` is `yes` or `no`, plus `which`. The reference module is `uses: no`. A password in `which` is refused. | Supported |
+| `data_exposure` | The installer and the doctor print `leaves_machine` as written. Bytes that leave the machine are not measured yet. | Supported |
+| `lifecycle` | `install`, `migrate`, `disable`, and `remove` are required text. `migrate` is a file under `modules/<name>/`, not `sql/migrations`. It runs only when `enabled` is true and is recorded in `migration_history`. Disable does not delete conversations. | Supported |
+| `evaluation` | `results`, `benefit`, and `limits` are required. `results` may be empty until a run exists. | Supported |
+| `compatibility` | `core` and `schema` are required. The reference module pins core schema `V24`. Its own apply is `module:reference:V1` in `migration_history`, not a core `V` file. | Supported |
+| `provenance` | `rule` is required. `span_id`, `turn_id`, `file_path`, and `hash` are optional. | Supported |
+| `table` | `hermes-memory-doctor` reports drift when this relation is missing. | Supported |
+| batched writes | Not a manifest field. The module interface does not take a batch yet. | Planned |
 
 ### Memory types and today's rows
 
@@ -57,7 +66,7 @@ The six names are the contract. They are not a claim that each type already has 
 
 ## Example: the core, as it behaves today
 
-This block is the contract applied to the default provider. It is not a file on disk. `load_manifest()` does not read it. Resource lines are **not measured yet** on purpose. Do not replace them with a guess.
+This block is the contract applied to the default provider. It is not a file on disk. `load_manifest()` reads `modules/*/manifest.yaml` and does not read this example. Resource lines are **not measured yet** on purpose. Do not replace them with a guess.
 
 ```yaml
 name: core
@@ -86,7 +95,7 @@ data_exposure:
     Bytes sent off the machine are not measured yet.
 lifecycle:
   install: whole-plugin hermes-memory-install
-  migrate: sql/migrations through V24, not per module
+  migrate: sql/migrations through V24, not a module file
   disable: config flags, not a module operation
   remove: whole-plugin uninstall
 evaluation:
@@ -99,31 +108,33 @@ evaluation:
     is not on the prompt path. procedural is a doc type on file
     ingest, not its own module.
 compatibility:
-  core: "1.0.1"
+  core: "1.0.2"
   schema: V24
 provenance:
   rule: >
     Claim rows point at evidence spans (V18). Conversation text stays
-    on the span. A manifest field does not state this yet.
+    on the span. The reference module states its own rule. This block
+    is not loaded.
 ```
 
 Support inside that example, field by field:
 
 | Field | Support in this example |
 |---|---|
-| `capability` | Planned as a field. The behavior (vector prefetch) exists. |
-| `memory_types` | Partial. The six names are the contract. The core's rows cover episodic, semantic, documentary, preference, and work. `procedural` is only a file-ingest doc type, so this example does not list it as a type the core module owns. |
-| `dependencies` | Planned. The empty list matches "no module loader," not a checked graph. |
-| `resources` | Planned. Values are not measured yet. |
-| `external_inference` | Partial. The default config matches `uses: no`. The field itself is planned. |
-| `data_exposure` | Planned. The note describes the default and the opt-in. It is not measured. |
-| `lifecycle` | Partial. Plugin install, schema migrate, and plugin remove exist. Per-module operations are planned. |
-| `evaluation` | Partial. The tiered-injection file exists. The link field is planned. |
-| `compatibility` | Partial. The version strings exist on the package. The field is planned. |
-| `provenance` | Partial. Evidence spans exist. The field is planned. |
+| `capability` | Supported by the loader. This example is not a module file. Vector prefetch still exists on the provider. |
+| `memory_types` | Supported. The core's rows cover episodic, semantic, documentary, preference, and work. `procedural` is only a file-ingest doc type, so this example does not list it as a type the core owns. |
+| `dependencies` | Supported on a module file. This example is not loaded, so nothing checks this empty list. |
+| `resources` | Supported. The values in this example are not measured yet, and they are not the text the installer prints. The installer prints `modules/reference/manifest.yaml`. |
+| `external_inference` | Supported. The default config matches `uses: no`. This example is not the file that says so. |
+| `data_exposure` | Supported. The note describes the default and the opt-in. Bytes sent are not measured yet. |
+| `lifecycle` | Supported on a module file. Whole-plugin install and uninstall still exist beside the per-module flag. |
+| `evaluation` | Supported. The tiered-injection file exists. This example's link is not read. |
+| `compatibility` | Supported. The package version is `1.0.2`. This example is not a pin the loader checks. |
+| `provenance` | Supported on a module file. Evidence spans still exist in `sql/migrations/V18__claims_evidence.sql`. |
+| `slot`, `enabled`, `table` | Supported on a module file. This core block does not declare them. |
 
 ## Reference module
 
-Sprint 1's fixture module is the reference module. It is planned, not shipped. A contributor copies it instead of editing the core. It will use this same shape, with its own `capability`, a short `memory_types` list, and `external_inference.uses: no`. Its `evaluation.results` link stays empty until a run exists, and the benefit line says **not measured yet**.
+The fixture module is [`modules/reference`](../../../modules/reference/README.md). A contributor copies that directory instead of editing the core. It has its own `capability`, a short `memory_types` list, and `external_inference.uses: no`. `evaluation.results` is empty until a run exists, and the benefit line says **not measured yet**. `enabled` is `false`. Its table migration is `modules/reference/migrations/V1__reference_note.sql`. Core migrate does not run that file. Enabling the module applies it and records `module:reference:V1` in `migration_history`.
 
-The installer and the visualizer, when those readers land, show `resources` and `data_exposure` from that manifest. They do not keep a second copy of those claims in code.
+`hermes-memory-install` (through the front door) and `hermes-memory-doctor` show `resources` and `data_exposure` from that manifest. They do not keep a second copy of those claims in code. The visualizer page that will show the same lines is still Sprint 2.

@@ -6,7 +6,7 @@ Thanks for your interest in contributing.
 
 The public plan is [`ROADMAP.md`](ROADMAP.md). The principles are [`PRINCIPLES.md`](PRINCIPLES.md). Read both, then the sprint table. A pull request starts from an item that is not blocked. Ray merges it.
 
-The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). A module should be addable without editing the core. How to do that is [docs/contributing/adding-a-module.md](docs/contributing/adding-a-module.md). The reference copy is `modules/reference/`. It lands with the manifest loader on branch `cursor/manifest-loader`. Until that branch is on `main`, follow the contract's reference-module section. `load_manifest()` does not read a module file yet. Do not invent resource or data-exposure numbers. If the manifest says **not measured yet**, that is the text.
+The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). Copy [`modules/reference`](modules/reference/README.md) instead of editing the core. Every module has `enabled: false` until its own benchmark says otherwise. The loader refuses an unknown field. Do not invent resource or data-exposure numbers; write `not measured yet`. Module install and the doctor run only on a throwaway `*_eval` database. Ports 5450 and 5452 are refused.
 
 The [readiness rule](ROADMAP.md#readiness) decides when this project actively invites module authors. Writing a doc or opening an issue is not that invitation. This page does not recruit.
 
@@ -16,7 +16,7 @@ Do not file a second roadmap. [`ROADMAP.md`](ROADMAP.md) is the plan. Binding Op
 
 ## Principles
 
-[PRINCIPLES.md](PRINCIPLES.md) is the philosophy a change is expected to keep.
+The module flag is `enabled` in the module manifest, default `false`. Tests that migrate a module use a throwaway `*_eval` database and do not connect to port 5450 or 5452. Owner-isolation is a separate Sprint 1 item.
 
 1. **Intelligence should be accessible.** Useful memory runs on a machine the person already has.
 2. **Computation should be purposeful.** SQL, deterministic code, lexical search, embeddings, and the graph before a general-purpose LLM.

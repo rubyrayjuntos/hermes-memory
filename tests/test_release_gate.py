@@ -35,6 +35,7 @@ def write_wheel(path, *, provider="hermes_memory:register", scripts=True):
             "hermes_memory/_bundle/sql/migrations/V1__vector_age.sql",
             "hermes_memory/_bundle/scripts/migrate.py",
             "hermes_memory/_bundle/skills/librarian-setup/SKILL.md",
+            "hermes_memory/_bundle/modules/reference/manifest.yaml",
         ):
             archive.writestr(name, "")
     return wheel
