@@ -1,8 +1,10 @@
 {
   "run": "LongMemEval-S full run (500 questions, 4 conditions)",
-  "status": "IN PROGRESS at time of this commit -- see README.md for live status",
-  "hermes_memory_tag": "v1.0.1",
-  "hermes_memory_commit": "98cd4b5",
+  "status": "v1.0.2 re-run is prepared and has not been executed. Partial numbers in README.md are the v1.0.1 run.",
+  "v102_rerun_status": "not measured yet",
+  "baseline_min_similarity": 0.58,
+  "hermes_memory_tag": "v1.0.2",
+  "hermes_memory_commit": "42a5f4897bb81d544c91f302de10a504b84a8615",
   "longmemeval_repo_commit": "9e0b455f4ef0e2ab8f2e582289761153549043fc",
   "dataset_file": "data/longmemeval_s_cleaned.json",
   "dataset_sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
@@ -24,13 +26,13 @@
       "ledger_shared_with": ["tiered_off", "tiered_on"]
     },
     "tiered_off": {
-      "description": "hermes-memory v1.0.1 provider.prefetch(), config.tiered_injection=False",
+      "description": "hermes-memory v1.0.2 provider.prefetch(), config.tiered_injection=False",
       "scope": "all 500 questions, gated on ingest completion per-question",
       "spend_cap_usd": 15.0,
       "ledger_shared_with": ["no_memory", "tiered_on"]
     },
     "tiered_on": {
-      "description": "hermes-memory v1.0.1 provider.prefetch(), config.tiered_injection=True",
+      "description": "hermes-memory v1.0.2 provider.prefetch(), config.tiered_injection=True",
       "scope": "all 500 questions, gated on ingest completion per-question",
       "spend_cap_usd": 15.0,
       "ledger_shared_with": ["no_memory", "tiered_off"]
@@ -47,10 +49,11 @@
   "judge_spend_cap_usd": 3.0,
   "total_budget_usd_user_stated": 20.0,
   "eval_database": {
-    "name": "hermes_memory_eval_longmemeval_500",
-    "host": "docker hermes-memory-postgres-installed, port 5452",
-    "built_from": "scripts/migrate.py against v1.0.1 (fresh, no --reuse-dsn)",
-    "never_touches": "hermes_memory_installed (the live install) or port 5450 (dev)"
+    "name": "hermes_memory_eval_lme500_v102",
+    "previous_database_kept": "hermes_memory_eval_longmemeval_500",
+    "host": "throwaway eval postgres on 127.0.0.1:5453",
+    "built_from": "scripts/migrate.py against the v1.0.2 tree (fresh, no --reuse-dsn)",
+    "never_touches": "hermes_memory_installed, hermes_memory, port 5450, and port 5452"
   },
   "resumability": "per-question-and-condition checkpoints: lme_full_ingest_checkpoint.json (ingest), lme_traces/<condition>.jsonl (generation, question_id already present = skip), lme_judged/<condition>.jsonl (judging, same skip rule). A crash or restart at any point loses nothing already written.",
   "cross_question_leak_test": {
