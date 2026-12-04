@@ -42,7 +42,6 @@ from scripts.eval_rerun import (  # noqa: E402
     write_committed,
 )
 
-DATASET_PATH = lme_paths.dataset_path()
 CHECKPOINT_PATH = lme_paths.CHECKPOINT_PATH
 
 _LME_DATE_RE = re.compile(r"^(\d{4}/\d{2}/\d{2})\s+\([^)]+\)\s+(\d{2}:\d{2})")
@@ -140,6 +139,24 @@ def wait_for_drain(
     return provider._run(_poll(), timeout=max_wait_s + 5)
 
 
+async def delete_owner_rows_on_pool(pool, owner: str) -> None:
+    """Delete this owner's conversation rows so a re-ingest starts clean.
+
+    Uptakes reference spans with ON DELETE RESTRICT, so the ones whose
+    prior span belongs to this owner go first. The conversation delete
+    is ``agent_identity = owner``.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "DELETE FROM uptakes WHERE prior_span_id IN "
+            "(SELECT id FROM conversations WHERE agent_identity = $1)",
+            owner,
+        )
+        await conn.execute(
+            "DELETE FROM conversations WHERE agent_identity = $1", owner
+        )
+
+
 def delete_owner_rows(provider: HybridAgeMemoryProvider, owner: str) -> None:
     """Delete any existing rows for this owner before (re-)ingesting.
 
@@ -147,19 +164,7 @@ def delete_owner_rows(provider: HybridAgeMemoryProvider, owner: str) -> None:
     crashed mid-question retry starts from a clean owner slate instead of
     duplicating turns under fresh op_ids.
     """
-
-    async def _delete() -> None:
-        async with provider.pool.acquire() as conn:
-            await conn.execute(
-                "DELETE FROM uptakes WHERE prior_span_id IN "
-                "(SELECT id FROM conversations WHERE agent_identity = $1)",
-                owner,
-            )
-            await conn.execute(
-                "DELETE FROM conversations WHERE agent_identity = $1", owner
-            )
-
-    provider._run(_delete(), timeout=30)
+    provider._run(delete_owner_rows_on_pool(provider.pool, owner), timeout=30)
 
 
 def load_checkpoint() -> dict:
@@ -236,6 +241,8 @@ def main() -> None:
 
 def _ingest() -> None:
     dataset = json.loads(DATASET_PATH.read_text())
+    dataset_path = lme_paths.dataset_path()
+    dataset = json.loads(dataset_path.read_text())
     ckpt = load_checkpoint()
     done = ckpt["done"]
     owner_map = ckpt["owner_map"]
@@ -252,7 +259,7 @@ def _ingest() -> None:
     remaining = [q for q in dataset if q["question_id"] not in done]
     print(
         f"{len(done)}/{len(dataset)} already done, {len(remaining)} remaining "
-        f"(dataset={DATASET_PATH}, checkpoint={CHECKPOINT_PATH})",
+        f"(dataset={dataset_path}, checkpoint={CHECKPOINT_PATH})",
         flush=True,
     )
 

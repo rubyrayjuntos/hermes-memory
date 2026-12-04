@@ -190,11 +190,12 @@ async def seed_lives_in_probe(dsn: str, owner: str) -> dict:
 async def run(args) -> dict:
     import asyncpg
 
-    from hermes_memory.config import HybridAgeConfig
+    from hermes_memory.config import HybridAgeConfig, apply_pg_password
     from hermes_memory.embed import vec_to_literal
     from hermes_memory.provider import HybridAgeMemoryProvider
     from hermes_memory.tokens import count_tokens
 
+    args.dsn = apply_pg_password(args.dsn)
     _validate_eval_dsn(args.dsn)
 
     cfg = HybridAgeConfig(
@@ -340,9 +341,10 @@ async def run_durability(args) -> dict:
     """Burst N turns, shut down immediately, then let a fresh provider replay the outbox."""
     import asyncpg
 
-    from hermes_memory.config import HybridAgeConfig
+    from hermes_memory.config import HybridAgeConfig, apply_pg_password
     from hermes_memory.provider import HybridAgeMemoryProvider
 
+    args.dsn = apply_pg_password(args.dsn)
     _validate_eval_dsn(args.dsn)
     cfg = HybridAgeConfig(dsn=args.dsn, prefetch_timeout_s=args.prefetch_timeout)
     identity = f"eval-durable-{args.seed}"

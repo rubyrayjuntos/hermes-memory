@@ -4,179 +4,202 @@ Thanks for your interest in contributing.
 
 ## Start here
 
-The public plan is [`ROADMAP.md`](ROADMAP.md). The principles are [`PRINCIPLES.md`](PRINCIPLES.md). Read both, then the sprint table, and take an item that is not blocked. Open a pull request. The maintainer merges.
+The public plan is [`ROADMAP.md`](ROADMAP.md). The principles are [`PRINCIPLES.md`](PRINCIPLES.md). Read both, then the sprint table. A pull request starts from an item that is not blocked. Ray merges it.
 
-The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). A module should be addable without editing the core. The loader that installs one is Sprint 1 and is not built yet. Build against the contract, and do not invent resource or data-exposure numbers the manifest does not declare.
+The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). A module should be addable without editing the core. How to do that is [docs/contributing/adding-a-module.md](docs/contributing/adding-a-module.md). The reference copy is `modules/reference/`. It lands with the manifest loader on branch `cursor/manifest-loader`. Until that branch is on `main`, follow the contract's reference-module section. `load_manifest()` does not read a module file yet. Do not invent resource or data-exposure numbers. If the manifest says **not measured yet**, that is the text.
 
-Design talk belongs in [GitHub Discussions](https://github.com/rubyrayjuntos/hermes-memory/discussions). Bugs and tasks belong in issues. That is the channel for now. RFCs come later, once there are contributors. There is no governance board. The [readiness rule](ROADMAP.md#readiness) says when this project actively invites module authors. Writing a doc or opening an issue is not that invitation.
+The [readiness rule](ROADMAP.md#readiness) decides when this project actively invites module authors. Writing a doc or opening an issue is not that invitation. This page does not recruit.
 
-Use the labels that already exist on the repository:
+Design talk belongs in [GitHub Discussions](https://github.com/rubyrayjuntos/hermes-memory/discussions). Bugs and tasks belong in issues. That is the channel for now. RFCs come later, once there are contributors. There is no governance board.
 
-- `good first issue` — a bounded first change
-- `help wanted` — a change that needs a contributor
+Do not file a second roadmap. [`ROADMAP.md`](ROADMAP.md) is the plan. Binding Open/Met rows live only in [`RELEASE_CRITERIA.md`](RELEASE_CRITERIA.md). [`docs/plans/board.md`](docs/plans/board.md) is sprint scratch. A pane or other user-facing pull request needs a [`DEFINITION_OF_DONE.md`](DEFINITION_OF_DONE.md) level-6 artifact.
 
-[`ROADMAP.md`](ROADMAP.md) also recommends the names `good-first-issue` and `help-wanted`. Those hyphenated labels are not on the repository today. The labels that exist are `good first issue` and `help wanted`. Do not file a second roadmap. `ROADMAP.md` is on `main`.
+## Principles
 
-Sprint 1 adds the module-flag rules and the `*_eval` database rule to this page. Until that sprint, the rules in the sections below are the ones to follow.
+[PRINCIPLES.md](PRINCIPLES.md) is the philosophy a change is expected to keep.
 
-## First contribution (external)
+1. **Intelligence should be accessible.** Useful memory runs on a machine the person already has.
+2. **Computation should be purposeful.** SQL, deterministic code, lexical search, embeddings, and the graph before a general-purpose LLM.
+3. **Memory belongs to its owner.** One owner's delete does not remove another owner's rows. `tests/integration/test_owner_delete_isolation.py` locks that.
+4. **Intelligence should be inspectable.** A derived row points at its evidence.
+5. **Complexity should be optional.** The core answers with every optional module off.
+6. **Claims need evidence.** A number without a source file is not a result. Where there is no measurement, write **not measured yet**.
+7. **The community has a voice.** Discussions for design. Issues for bugs and tasks.
 
-1. Fork and clone; create a branch from `main`.
-2. `cp .env.example .env`, set `HERMES_PG_PASSWORD`, `docker compose up -d`, `pip install -e '.[dev]'`, `hermes-memory-install --yes`.
-3. Property tests must pass: `pytest tests/property -q`. Integration tests need the compose stack.
-4. Open a PR against `main`. Do not put secrets in issues or PRs — see [SECURITY.md](SECURITY.md).
+## Rules for every change
 
-Maintainers still use short-lived `wip/<task>` branches that are deleted after squash-merge.
+- **Module flag defaults off.** The flag is `enabled` on the manifest entry. `ManifestModule.enabled` defaults to `False` in `src/hermes_memory/librarian_install.py`. New behavior merges dark. Turning it on waits for that module's benchmark file, and the flip is its own commit. If the manifest loader renames the field, that pull request updates this paragraph.
+- **`*_eval` for evals. `hermes_test` for integration tests.** Do not use port 5450. Do not write `hermes_memory_installed` on port 5452, and do not point pytest or an eval at it. Do not pass `--reuse-dsn`.
+- **Tests first.** Write the failing test, then the change. Property tests need no database: `pytest tests/property -q`.
+- **Migrations take the next free V number.** `ls sql/migrations/V*.sql` and add one past the highest file. On this tree the highest file is `V24`, so the next file is `V25` until another pull request takes it. `V4` and `V5` were never used. Do not fill those holes. Re-check the directory at merge. The SQL is idempotent (`IF NOT EXISTS`, advisory locks, `CREATE OR REPLACE`). `sql/init/` is first-boot compose only.
+- **No raw text in shadow tables.** A derived or shadow row stores a short summary plus a hash, and the ids it came from. `retrieval_shadow.query_key` is a 16-byte hash, not the query (`sql/migrations/V20__retrieval_shadow.sql`). `work_event` stores `summary` and `content_hash`, not the raw tool output (`sql/migrations/V23__work_memory.sql`). Do not paste turn text into an eval JSON.
+- **Ray merges.** Do not push to `main` on `rubyrayjuntos/hermes-memory`. Do not move tags. A red required check blocks merge.
 
-## Development Setup
+## Local setup
+
+The plugin install and the test server are different databases.
+
+### Plugin install, the front door
+
+`hermes-memory-install` is the install command. From a clone it pins `origin/main` (not the uncommitted tree, and not the old `v0.1.0` tag). It refuses the database on `:5450` / `hermes_memory` unless `--reuse-dsn` is passed. Do not pass that flag. With `--yes` it brings up `127.0.0.1:5452` / `hermes_memory_installed` and writes the Hermes home (`~/.hermes`). Do not hand-edit those files, and do not print the password it stores.
 
 ```bash
 git clone https://github.com/rubyrayjuntos/hermes-memory.git
 cd hermes-memory
-cp .env.example .env          # set HERMES_PG_PASSWORD
-docker compose up -d          # integration tests need this stack
-pip install -e '.[dev]'
-hermes-memory-install --yes   # plugin install: database, then plugin, skill, and config
+python3 -m pip install -e '.[dev]'
+hermes-memory-install --yes
 ```
 
-## Branch flow
+That install runs the pinned `origin/main`, so it does not load the branch you are editing. The branch under test is the editable install plus pytest, against `hermes_test` below. `--ref HEAD` installs a local commit, and it is still the database on port 5452. Tests do not use that database.
 
-Work is claimed on **GitHub issues** (and Project board if used).
-[`docs/plans/board.md`](docs/plans/board.md) is **sprint scratch**, not the
-release gate. Binding Open/Met: [`RELEASE_CRITERIA.md`](RELEASE_CRITERIA.md).
-Pane / user-facing PRs need a [`DEFINITION_OF_DONE.md`](DEFINITION_OF_DONE.md)
-level-6 artifact, not a sentence.
+`docker compose up` in this repo publishes port **5450** and database `hermes_memory`. Do not use that port. Do not start that compose file for tests or for an install.
 
-- Maintainers: short-lived `wip/<task>` deleted after merge, or work on `main`
-  when the owner asks for trunk-only.
-- Name the criteria row in the PR (`closes D-MVP-5`, `OC-MVP-4 still Open`).
-- Interface sketches in [`docs/plans/v0.1.md`](docs/plans/v0.1.md) §3 are
-  historical; live contracts are the code + `HERMES_MEMORY_SPEC.md` §2–4.
+### Test database
 
-Merged branches are removed by the weekly
-[`branch-cleanup`](.github/workflows/branch-cleanup.yml) workflow (Mondays
-09:00 UTC) after the pull request merges. `wip/*` is exempt, along with
-`release/*`, `gh-pages`, protected branches, and any branch that still has an
-open pull request. A scheduled run only reports. Deletion runs when someone
-starts the workflow manually with **delete** enabled, or when the repository
-variable `BRANCH_CLEANUP_DELETE` is `true`. That variable starts unset.
-
-Enable **Settings → General → Pull Requests → Automatically delete head branches**
-so GitHub removes the head branch at merge time. The weekly job is the backstop
-for squash merges and for branches that setting leaves behind.
-
-## Running Tests
+The integration job in `.github/workflows/ci.yml` builds `docker/Dockerfile` and starts it as database `hermes_test` on port 5432. Use that shape. The published port must not be 5450 or 5452.
 
 ```bash
-pytest tests/property -q       # pure-function property tests (P1–P8); no DB needed — must pass
-pytest -q                      # default addopts already exclude integration
-pytest tests/integration -q -m integration --override-ini="addopts="   # requires docker compose stack up
-hermes-memory-verify           # end-to-end pipeline smoke check; exit non-zero = fail
+docker build -t hermes-memory-postgres:ci -f docker/Dockerfile .
+docker run -d --name hermes-pg-test \
+  -e POSTGRES_USER=hermes \
+  -e POSTGRES_PASSWORD="$HERMES_PG_PASSWORD" \
+  -e POSTGRES_DB=hermes_test \
+  -p 127.0.0.1:5432:5432 \
+  hermes-memory-postgres:ci
 ```
 
-**Requirements for a PR:** the property suite must pass. Integration tests and
-`verify.py` require a running `docker compose` stack (`HERMES_PG_PASSWORD` set).
-If the development database rejects that password, use a throwaway Postgres container
-and pass its `hermes_test` DSN with `--dsn`; do not change credentials on a shared DB.
+Set `HERMES_PG_PASSWORD` in the environment for that shell. Do not commit it, and do not copy it from `~/.hermes`.
 
-## Migration / DDL rules
+Python 3.11 or newer. Dependencies are in `pyproject.toml`.
 
-Schema changes follow [plan §3.3](docs/plans/v0.1.md):
+## Running tests
 
-- Every Cypher statement inside a SAVEPOINT; failed statements roll back to the
-  savepoint, never poison the transaction.
-- AGE 1.6 lacks `ON CREATE SET` / `ON MATCH SET` — use MERGE-then-SET
-  (`MERGE ... RETURN v;` then `SET v += {props}`), keeping the merge key out of
-  the SET map.
-- Batch MERGEs (≥50/txn).
-- Vertex IDs crossing into JS/UI must be stringified (bigint precision).
-- New DDL is `sql/migrations/V*.sql` (idempotent: `IF NOT EXISTS`, advisory
-  locks, `CREATE OR REPLACE`). `sql/init/` is first-boot compose only — do not
-  put live schema there. Build HNSW indexes after bulk load, not before.
+```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
+pytest tests/property -q
+pytest -q
+pytest tests/integration -q -m integration --override-ini="addopts=" --migrate \
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_test"
+```
 
-## Project Structure
+`{pg_password}` is replaced from `HERMES_PG_PASSWORD` before asyncpg or psycopg connects. The password stays out of the command line. `PGPASSWORD` is the same value for `psql`. Do not echo either one.
+
+`pytest -q` already excludes integration (`addopts` in `pyproject.toml`). Property tests must pass. Integration tests must pass when the change touches store, ingest, migrations, or deletion. `hermes-memory-verify` is the pipeline smoke check. It is not a reason to point at port 5452.
+
+If the password is rejected, use another throwaway `hermes_test` container and pass `--dsn`. Do not change credentials on a shared database.
+
+## Eval harness and accessibility metrics
+
+Accuracy figures that already exist are recorded in [docs/evals/README.md](docs/evals/README.md), each one cited from its JSON. Accessibility and efficiency (LLM calls, cost, RAM, VRAM, CPU-only, offline, latency, throughput, bytes that leave the machine, per-module gain) are specified in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md). Those metrics are **not measured yet**. Do not fill them in from memory.
+
+Run the harness on an `*_eval` database on the throwaway server:
+
+```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
+python scripts/eval_memory.py \
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_memory_eval" \
+  --json
+```
+
+The harness fills `{pg_password}` from `HERMES_PG_PASSWORD` before it connects. Do not put the password in the command, and do not echo it.
+
+`scripts/eval_memory.py` refuses port 5450. It refuses a database name unless `_eval` sits on a word boundary, or the name contains `hermes_release_gate_`. `hermes_memory_eval` is accepted. `hermes_memory_eval_longmemeval_500` is rejected by that check today, because `_` is a word character. The script does not yet refuse port 5452. Do not use 5452 anyway. Create `hermes_memory_eval` on the throwaway server, not on the installed instance.
+
+The JSON includes prefetch latency (`latency_ms`), ingest throughput (`ingest.turns_per_s`, `ingest.drain_seconds`), recall, and a leakage count. It does not include LLM calls, dollar cost, peak RAM, peak VRAM, a CPU-only pass, an offline pass, bytes sent off the machine, or a per-module accuracy gain. Report those as **not measured yet**.
+
+To report a run: commit the JSON under `docs/evals/`, name the machine from the accessibility plan (or write **not measured yet** for a machine that did not run), and cite the file. Do not paste raw turn text. Measure the baseline configuration in that plan first, then one optional module at a time. The module flag stays off until that file shows no named category regressed.
+
+## Labels
+
+The labels on the repository are `good first issue` and `help wanted`. [`ROADMAP.md`](ROADMAP.md) also mentions `good-first-issue` and `help-wanted`. Those hyphenated names are not labels here. This page does not create labels, milestones, or issues.
+
+`good first issue` fits when all of these are true:
+
+- The change is one file or one test, and a spec or a roadmap item already names the outcome.
+- It does not flip a default, add a migration, or change the installer.
+- Done is visible from the test, with no write to `hermes_memory_installed` and no use of port 5450 or 5452.
+
+`help wanted` fits a change that already has a spec and is larger than that, and still does not need the installed database or a secret.
+
+Neither label belongs on an issue that asks for a write to the installed database, a change to `~/.hermes`, or a printed credential. Applying a label is a maintainer action. This section does not ask anyone to take an issue.
+
+## Migration and DDL
+
+Beyond the next-free-V rule above:
+
+- Every Cypher statement runs inside a SAVEPOINT. A failed statement rolls back to the savepoint and does not poison the transaction.
+- AGE 1.6 has no `ON CREATE SET` / `ON MATCH SET`. MERGE on the key, then `SET`. Keep the merge key out of the SET map.
+- Batch MERGEs (at least 50 per transaction).
+- Vertex ids that cross into JavaScript are strings (bigint precision).
+- Build HNSW indexes after a bulk load, not before.
+- Dynamic SQL identifiers go through `psycopg.sql.Identifier`. Do not concatenate identifiers into Cypher or SQL.
+
+## Project structure
 
 | Path | Purpose |
 |------|---------|
-| `src/hermes_memory/provider.py` | `HybridAgeMemoryProvider` (Hermes `MemoryProvider` ABC) |
-| `src/hermes_memory/config.py` | Config resolution: yaml > env > defaults |
-| `src/hermes_memory/config_schema.py` | Powers `hermes memory setup hybrid-age` |
-| `src/hermes_memory/embed.py` | Embedding backend (in-process fastembed default; optional OpenAI-compatible HTTP, 768-dim) |
-| `src/hermes_memory/store.py` | SQL/Cypher data access (savepoints mandatory) |
-| `src/hermes_memory/ingest.py` | Doc/codebase indexing CLI |
-| `src/hermes_memory/verify.py` | Pipeline smoke-check CLI |
-| `docker/Dockerfile`, `docker-compose.yml` | AGE PG17 1.6 + pgvector stack on 127.0.0.1:5450 |
-| `sql/migrations/V*.sql` | Live schema (idempotent); provider/ingest/pane apply then `require_schema_head` |
-| `sql/init/*.sql` | First-boot compose only (extensions, base schema, indexes) |
-| `legacy/scripts/graph_*.py` | v0.2-scope extraction prototypes — not shipped |
-| `docs/` | Map in [`docs/README.md`](docs/README.md). Spec, pane interaction, CORRECTIONS, AGE quirks. `plans/` is scratch; `reports/` is evidence. `architecture.md` is retired. |
+| `src/hermes_memory/provider.py` | `HybridAgeMemoryProvider` |
+| `src/hermes_memory/config.py` | Config resolution: yaml, then env, then defaults |
+| `src/hermes_memory/librarian_install.py` | Install front door, including `ManifestModule` |
+| `src/hermes_memory/embed.py` | Embeddings. In-process fastembed by default. 768 dimensions. |
+| `src/hermes_memory/store.py` | SQL and Cypher. Savepoints on Cypher writes. |
+| `src/hermes_memory/ingest.py` | Document and codebase indexing |
+| `sql/migrations/V*.sql` | Live schema. Idempotent. |
+| `sql/init/` | First-boot compose only. |
+| `docker/Dockerfile` | AGE PG17 1.6 plus pgvector. Tests and the installer use this image. |
+| `docs/contributing/adding-a-module.md` | How to add a module without editing the core |
+| `docs/superpowers/specs/2026-12-04-module-manifest-contract.md` | Manifest field list |
+| `modules/reference/` | Reference module. Lands with `cursor/manifest-loader`. Not in this tree yet. |
+| `docs/` | Map in [`docs/README.md`](docs/README.md) |
 
-## Keeping your local in sync (trunk-based — please read before you start)
+`docker-compose.yml` publishes `127.0.0.1:5450`. That port is out of scope for tests and for the install.
 
-`main` is the **only durable branch**. Every `wip/<card-id>` is a disposable scratch checkout that is deleted the day its PR squash-merges. Nothing lives long outside `main`.
+## Branch flow
 
-```bash
-# run before you start AND before you stop — always
-git fetch --prune && git status && git worktree list && git branch -vv
+`main` on `rubyrayjuntos/hermes-memory` is the branch Ray merges into. Contributors do not push it.
 
-# make pulls auto-sync and auto-prune (one-time)
-git config --global fetch.prune true
-git config --global pull.rebase true
-git config --global branch.autoSetupMerge simple
-```
+Work is claimed on GitHub issues. Name the criteria row in the pull request when the change touches one (`closes D-MVP-5`, or `OC-MVP-4 still Open`). Interface sketches in [`docs/plans/v0.1.md`](docs/plans/v0.1.md) are historical. Live contracts are the code and `HERMES_MEMORY_SPEC.md` §2–4.
 
-**Maintainers (push to `origin` directly):**
+Merged branches are removed by the weekly [`branch-cleanup`](.github/workflows/branch-cleanup.yml) workflow (Mondays 09:00 UTC) after the pull request merges. `wip/*` is exempt, along with `release/*`, `gh-pages`, protected branches, and any branch that still has an open pull request. A scheduled run only reports. Deletion runs when someone starts the workflow manually with **delete** enabled, or when the repository variable `BRANCH_CLEANUP_DELETE` is `true`. That variable starts unset.
 
-```bash
-# after any PR merges — yours or anyone else's — fast-forward local trunk
-git checkout main && git pull --ff-only origin main
-# then delete the disposable branch (local + remote were scratch)
-git branch -d wip/my-fix 2>/dev/null || git branch -D wip/my-fix
-git push origin --delete wip/my-fix 2>/dev/null || true
-git fetch --prune
-```
+Enable **Settings → General → Pull Requests → Automatically delete head branches** so GitHub removes the head branch at merge time. The weekly job is the backstop for squash merges and for branches that setting leaves behind.
 
-**External contributors (fork workflow — required for OSS):**
+External contributors use a fork:
 
 ```bash
-# once
 gh repo fork rubyrayjuntos/hermes-memory --clone
-git remote add upstream https://github.com/rubyrayjuntos/hermes-memory.git 2>/dev/null || git remote set-url upstream https://github.com/rubyrayjuntos/hermes-memory.git
+git remote add upstream https://github.com/rubyrayjuntos/hermes-memory.git
 
-# every time before you branch
 git fetch --all --prune
-git checkout main && git pull --ff-only upstream main && git push origin main
+git checkout main && git pull --ff-only upstream main
 git checkout -b fix/my-thing
-
-# when upstream PRs merge, your local is stale until you sync
-gh repo sync              # or: git fetch upstream && git checkout main && git reset --hard upstream/main
 ```
 
-Branch protection requires `main` to be up to date before merge, so CI will warn `branch out of date` until you pull. If you are behind, rebase: `git fetch upstream && git rebase upstream/main`.
+Push the feature branch to the fork and open a pull request against `upstream` `main`. Updating the fork's own `main` after `git pull upstream` is fine. Pushing that history to `rubyrayjuntos/hermes-memory` `main` is not. `git push origin main` in the fork snippet is the fork, and only after you have checked that `origin` is the fork.
 
-## Pull Requests
+Do not push `stash/*`, `local-sync/*`, or snapshot branches. If the pull request is behind, rebase onto `upstream/main`.
 
-1. Fork the repo (or claim a board card)
-2. Create a `wip/<card-id>` or feature branch — never push `stash/*`, `local-sync/*`, or snapshot branches
-3. Commit your changes (card prefix, e.g. `C4: ...`)
-4. Ensure the property suite passes (and integration tests if you touched store/ingest)
-5. Open a PR — fill out the template; when it squash-merges, delete the branch the same day (see above)
+## Pull requests
 
-## Code Style
+1. Fork, branch from `main`, write the test first.
+2. Property tests pass. Integration tests pass when the change touches the database.
+3. Fill in the pull request template. No secrets in the description. See [SECURITY.md](SECURITY.md).
+4. Ray merges. The weekly branch cleanup above is what removes a merged head that GitHub left behind.
+
+## Code style
 
 - Python 3.11+
 - Type hints preferred
-- Keep the write path non-blocking (queue + background task)
-- Never block the agent loop
+- The write path stays non-blocking (queue plus a background task)
+- Do not block the agent loop
 
-## Known Limitations
+## Known limitations
 
-- Pattern-based extraction (`legacy/scripts/graph_extractor.py`) misses entities
-  that don't match regex — and is v0.2 scope anyway.
-- AGE has no `ON CREATE SET` / `ON MATCH SET` — use MERGE-then-SET.
-- `interval '%s hours'` silently becomes 1 hour in psycopg — use `%s * interval '1 hour'`.
+- Pattern extraction in `legacy/scripts/graph_extractor.py` misses entities the regex does not match. That script is not the shipped path.
+- AGE has no `ON CREATE SET` / `ON MATCH SET`. Use MERGE, then SET.
+- `interval '%s hours'` becomes 1 hour in psycopg. Use `%s * interval '1 hour'`.
 
-See [docs/age-quirks.md](docs/age-quirks.md) for the full list of AGE gotchas.
+See [docs/age-quirks.md](docs/age-quirks.md).
 
 ## License
 
