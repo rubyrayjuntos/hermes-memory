@@ -23,10 +23,12 @@ Usage (repo root)::
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import sys
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, List, MutableMapping, Optional, Sequence
@@ -39,6 +41,7 @@ if str(REPO_ROOT / "src") not in sys.path:
 
 from hermes_memory.embed import (  # noqa: E402
     Embedder,
+    _shared_embedder_cache,
     get_shared_embedder,
     is_local_embed_url,
     resolve_local_model_id,
@@ -127,14 +130,76 @@ class EmbedCache:
         return np.asarray(self._vectors[row], dtype=np.float32).tolist()
 
 
+class LiveMemo:
+    """Bounded LRU of live-embed results (payload digest -> float32 vector).
+
+    Noun labels repeat heavily across turns, and the same payload always gives the
+    same vector, so a repeat never needs the live embedder. Failed (None) results
+    are never stored. ~3 KB per entry.
+    """
+
+    def __init__(self, max_size: int):
+        self.max_size = max(0, int(max_size))
+        self._d: "OrderedDict[bytes, np.ndarray]" = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+
+    def get(self, key: bytes) -> Optional[List[float]]:
+        if self.max_size == 0:
+            return None
+        arr = self._d.get(key)
+        if arr is None:
+            self.misses += 1
+            return None
+        self._d.move_to_end(key)
+        self.hits += 1
+        return arr.tolist()
+
+    def put(self, key: bytes, vec: Sequence[float]) -> None:
+        if self.max_size == 0:
+            return
+        self._d[key] = np.asarray(vec, dtype=np.float32)
+        self._d.move_to_end(key)
+        while len(self._d) > self.max_size:
+            self._d.popitem(last=False)
+            self.evictions += 1
+
+    def stats(self) -> dict:
+        return {"hits": self.hits, "misses": self.misses, "size": len(self._d),
+                "max_size": self.max_size, "evictions": self.evictions}
+
+
+def _call_kind(single: bool) -> str:
+    """Which write-path stage is embedding: classified from the calling asyncio task.
+
+    The provider's write drain embeds a turn (one text) then its noun labels (a
+    batch); the extraction loop embeds claim texts. Diagnostic only.
+    """
+    try:
+        task = asyncio.current_task()
+        coro = task.get_coro() if task is not None else None
+        name = getattr(coro, "__qualname__", "") or ""
+    except RuntimeError:
+        name = ""
+    if "extraction_loop" in name:
+        return "claim"
+    if "awrite_drain" in name:
+        return "turn" if single else "noun_label"
+    return "other"
+
+
 class CacheFirstEmbedder:
     """Drop-in for ``provider.embedder``: cache hit, else the live embedder."""
 
-    def __init__(self, inner: Any, cache: EmbedCache):
+    def __init__(self, inner: Any, cache: EmbedCache, memo: Optional[LiveMemo] = None):
         self._inner = inner
         self._cache = cache
+        self._memo = memo if memo is not None else LiveMemo(0)
         self.hits = 0
         self.misses = 0
+        self.live_calls = 0
+        self.live_by_kind: dict = {}
         self.live_failed = 0  # live embeds that returned None (e.g. a CUDA OOM)
         self.live_device = "not measured yet"
 
@@ -148,30 +213,47 @@ class CacheFirstEmbedder:
     async def embed_text(self, text: str, *, as_query: bool = False) -> Optional[List[float]]:
         if not text or not text.strip():
             return None
-        out = await self.embed_texts([text], as_query=as_query)
+        out = await self._embed([text], as_query, single=True)
         return out[0] if out else None
 
-    async def embed_texts(self, texts: Sequence[str], *, as_query: bool = False) -> List[Optional[List[float]]]:
+    async def embed_texts(self, texts: Sequence[str], *, as_query: bool = False
+                          ) -> List[Optional[List[float]]]:
+        return await self._embed(texts, as_query, single=False)
+
+    async def _embed(self, texts: Sequence[str], as_query: bool, *, single: bool
+                     ) -> List[Optional[List[float]]]:
         out: List[Optional[List[float]]] = [None] * len(texts)
         miss_idx: List[int] = []
+        miss_keys: dict = {}
         model_id = self._cache.model_id
         for i, text in enumerate(texts):
             if not text or not str(text).strip():
                 continue
             payload = self._inner._nomic_prefix(str(text), as_query=as_query)
-            vec = self._cache.get(cache_key(model_id, payload))
-            if vec is None:
-                miss_idx.append(i)
-            else:
+            key = cache_key(model_id, payload)
+            vec = self._cache.get(key)
+            if vec is not None:
                 out[i] = vec
                 self.hits += 1
+                continue
+            self.misses += 1
+            vec = self._memo.get(key)
+            if vec is not None:
+                out[i] = vec
+            else:
+                miss_idx.append(i)
+                miss_keys[i] = key
         if miss_idx:
-            self.misses += len(miss_idx)
+            self.live_calls += 1
+            kind = _call_kind(single)
+            self.live_by_kind[kind] = self.live_by_kind.get(kind, 0) + len(miss_idx)
             fresh = await self._inner.embed_texts([texts[i] for i in miss_idx], as_query=as_query)
             for i, vec in zip(miss_idx, fresh):
                 out[i] = vec
                 if vec is None:
                     self.live_failed += 1
+                else:
+                    self._memo.put(miss_keys[i], vec)
         return out
 
     def stats(self) -> dict:
@@ -183,12 +265,17 @@ class CacheFirstEmbedder:
             "hits": self.hits,
             "misses": self.misses,
             "live_failed": self.live_failed,
+            "live_calls": self.live_calls,
+            "live_by_kind": dict(self.live_by_kind),
+            "memo": self._memo.stats(),
             "live_embed_device": self.live_device,
-            "live_providers": active_providers(self._inner) or "not measured yet",
+            "live_providers": (getattr(self._inner, "providers_label", None)
+                               or active_providers(self._inner) or "not measured yet"),
         }
 
 
-def install_cache_embedder(provider: Any, cache: EmbedCache) -> CacheFirstEmbedder:
+def install_cache_embedder(provider: Any, cache: EmbedCache, *, memo_size: int = 0
+                           ) -> CacheFirstEmbedder:
     """Wrap ``provider.embedder`` once. Refuses a cache built for another embedder."""
     current = provider.embedder
     if isinstance(current, CacheFirstEmbedder):
@@ -202,7 +289,7 @@ def install_cache_embedder(provider: Any, cache: EmbedCache) -> CacheFirstEmbedd
         raise SystemExit(f"refusing embed cache: model {cache.model_id} != live model {model_id}")
     if int(getattr(current, "dim", cache.dim)) != cache.dim:
         raise SystemExit("refusing embed cache: dimension mismatch")
-    wrapped = CacheFirstEmbedder(current, cache)
+    wrapped = CacheFirstEmbedder(current, cache, LiveMemo(memo_size))
     providers = active_providers(current)
     if providers is not None:
         wrapped.live_device = "cpu" if not any("CUDA" in p for p in providers) else "cuda"
@@ -210,31 +297,33 @@ def install_cache_embedder(provider: Any, cache: EmbedCache) -> CacheFirstEmbedd
     return wrapped
 
 
-LIVE_EMBED_DEVICES = ("cpu", "auto")
+LIVE_EMBED_DEVICES = ("cpu", "auto", "server")
 CPU_PROVIDERS = ["CPUExecutionProvider"]
 
 
 def resolve_live_embed_device(requested: Optional[str], shards: int) -> str:
-    """Device for cache-miss embeds. Sharded runs are CPU-only, always.
+    """Device for cache-miss embeds. Shard processes never initialise CUDA.
 
-    Misses are noun labels and claim texts produced during ingest. With K shard
-    processes on one small GPU, each loading its own CUDA model, ORT runs out of
-    memory, embeds return None and claims keep a NULL fact_vec.
+    Misses are noun labels and claim texts produced during ingest. K shard processes
+    each loading a CUDA model on one small GPU run it out of memory, embeds return None
+    and claims keep a NULL fact_vec. A sharded run therefore embeds misses either on the
+    CPU or through the single shared GPU server (``server``).
     """
-    if requested not in (None, "cpu", "auto"):
-        raise SystemExit(f"refusing: live embed device must be CPU or auto, got {requested!r} "
-                         "(CUDA is only for building the cache)")
+    if requested not in (None, "cpu", "auto", "server"):
+        raise SystemExit(f"refusing: live embed device must be CPU, auto or server, got "
+                         f"{requested!r} (CUDA is only for the cache build and the server)")
     if shards > 1:
-        if requested not in (None, "cpu"):
+        if requested not in (None, "cpu", "server"):
             raise SystemExit("refusing: a sharded ingest must use CPU live embeds "
-                             "(--live-embed-device cpu); build the cache on the GPU instead")
-        return "cpu"
+                             "(--live-embed-device cpu) or the shared server "
+                             "(--live-embed-device server)")
+        return requested or "cpu"
     return requested or "auto"
 
 
 def apply_live_embed_env(device: str, environ: MutableMapping[str, str]) -> None:
     """Hide every GPU from this process. Must run before any model is built."""
-    if device == "cpu":
+    if device in ("cpu", "server"):
         environ["CUDA_VISIBLE_DEVICES"] = ""
 
 
@@ -276,8 +365,46 @@ def force_cpu_embedder(embedder: Any) -> None:
         )
 
 
-def prepare_live_embedder(url: Optional[str], model: str, dim: int, *, device: str) -> Any:
+class LazyCpuEmbedder:
+    """Opt-in fallback for the server client. Loads a CPU-only model on first use."""
+
+    def __init__(self, model: str, dim: int):
+        self._model, self._dim = model, dim
+        self._emb: Optional[Embedder] = None
+
+    async def embed_texts(self, texts: Sequence[str], *, as_query: bool = False
+                          ) -> List[Optional[List[float]]]:
+        if self._emb is None:
+            emb = Embedder(url="", model=self._model, dim=self._dim)
+            force_cpu_embedder(emb)
+            self._emb = emb
+        return await self._emb.embed_texts(texts, as_query=as_query)
+
+
+def seed_shared_embedder(embedder: Any, model: str, dim: int) -> None:
+    """Make provider.initialize() reuse this embedder (its warm-up included)."""
+    _shared_embedder_cache[(resolve_local_model_id(model), "", dim)] = embedder
+
+
+def prepare_live_embedder(url: Optional[str], model: str, dim: int, *, device: str,
+                          server_url: Optional[str] = None, server_timeout_s: float = 5.0,
+                          server_fallback: Optional[str] = None) -> Any:
     """Seed the process-wide shared embedder before provider.initialize() reuses it."""
+    if device == "server":
+        if not server_url:
+            raise SystemExit("refusing: --live-embed-device server needs --embed-server URL")
+        from scripts.lme_embed_client import EmbedServerUnavailable, ServerEmbedder, require_server
+
+        fallback = LazyCpuEmbedder(model, dim) if server_fallback == "cpu" else None
+        try:
+            health = require_server(server_url, expected_model_id=resolve_local_model_id(model),
+                                    expected_dim=dim, timeout_s=server_timeout_s)
+        except EmbedServerUnavailable as exc:
+            raise SystemExit(f"refusing: {exc}") from exc
+        client = ServerEmbedder(server_url, model=model, dim=dim, fallback=fallback)
+        client.providers_label = health.get("providers") or "not measured yet"
+        seed_shared_embedder(client, model, dim)
+        return client
     if device == "cpu" and not is_local_embed_url(url):
         raise SystemExit("refusing: CPU-forced live embeds need the in-process embedder")
     embedder = get_shared_embedder(url, model, dim)

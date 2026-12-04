@@ -47,7 +47,7 @@ def _preparse_shards() -> int:
 # Shard processes never initialise CUDA: live (cache-miss) embeds are CPU-only.
 # The mode is decided here, before any model library loads, and re-checked in
 # build_provider() with an explicit CPU-provider session.
-if _preparse_shards() > 1 or _argv_value("--live-embed-device") == "cpu":
+if _preparse_shards() > 1 or _argv_value("--live-embed-device") in ("cpu", "server"):
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
 import lme_paths  # noqa: E402
@@ -73,6 +73,7 @@ from scripts.lme_embed_cache import (  # noqa: E402
     prepare_live_embedder,
     resolve_live_embed_device,
 )
+from scripts.lme_embed_client import check_server_url  # noqa: E402
 from scripts.lme_ingest_tools import (  # noqa: E402
     ExtractionDrainTimeout,
     QueueNotIdle,
@@ -247,9 +248,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="merge K shard checkpoints into the canonical checkpoint and exit")
     ap.add_argument("--embed-cache", default=None,
                     help="directory built by scripts/lme_embed_cache.py (cache-first embedder)")
-    ap.add_argument("--live-embed-device", choices=("cpu", "auto"), default=None,
-                    help="device for cache-miss embeds (noun labels, claim texts). Default: cpu "
-                         "when --shards > 1 (required), auto otherwise")
+    ap.add_argument("--live-embed-device", choices=("cpu", "auto", "server"), default=None,
+                    help="where cache-miss embeds (noun labels, claim texts) run. Default: cpu "
+                         "when --shards > 1, auto otherwise. 'server' sends them to the shared "
+                         "GPU embed server (--embed-server); shards still never touch CUDA")
+    ap.add_argument("--embed-server", default=None, metavar="URL",
+                    help="loopback URL of scripts/lme_embed_server.py (with --live-embed-device server)")
+    ap.add_argument("--embed-server-fallback", choices=("cpu",), default=None,
+                    help="explicit opt-in: embed on this shard's CPU if the server fails "
+                         "(counted in the profile). Without it a server failure fails closed")
+    ap.add_argument("--live-memo-size", type=int, default=20000,
+                    help="entries in the in-memory LRU in front of live embeds (0 = off; ~3 KB each)")
     ap.add_argument("--require-full-cache", action="store_true",
                     help="abort if any of this shard's turn texts is missing from the cache "
                          "(default: warn)")
@@ -271,7 +280,16 @@ def effective_live_device(args: argparse.Namespace) -> str:
 
 def validate_args(args: argparse.Namespace) -> None:
     """Run-time rules that parse_args leaves alone."""
-    effective_live_device(args)
+    device = effective_live_device(args)
+    if device == "server":
+        if not args.embed_server:
+            raise SystemExit("refusing: --live-embed-device server needs --embed-server URL")
+        check_server_url(args.embed_server)
+    elif args.embed_server or args.embed_server_fallback:
+        raise SystemExit("refusing: --embed-server and --embed-server-fallback need "
+                         "--live-embed-device server")
+    if args.live_memo_size < 0:
+        raise SystemExit("refusing: --live-memo-size must be >= 0")
     if args.shards > 1 and not args.embed_cache:
         raise SystemExit(
             "refusing: a sharded ingest needs --embed-cache (build it once on the GPU with "
@@ -284,8 +302,25 @@ def build_provider(cfg, args: argparse.Namespace) -> HybridAgeMemoryProvider:
     """Create the provider after the live embedder is pinned to its device."""
     device = effective_live_device(args)
     apply_live_embed_env(device, os.environ)
-    prepare_live_embedder(cfg.embed_url, cfg.embed_model, cfg.embed_dim, device=device)
+    prepare_live_embedder(cfg.embed_url, cfg.embed_model, cfg.embed_dim, device=device,
+                          server_url=args.embed_server,
+                          server_fallback=args.embed_server_fallback)
     return HybridAgeMemoryProvider(config=cfg)
+
+
+def server_error_count(cache_embedder) -> int:
+    """Embed-server request failures so far (0 when this run has no server client)."""
+    stats = getattr(getattr(cache_embedder, "inner", None), "client_stats", None)
+    if not callable(stats):
+        return 0
+    s = stats()
+    # errors the opt-in CPU fallback recovered do not fail a question
+    return int(s.get("unrecovered_errors", s["errors"]))
+
+
+def server_failure_reason(cache_embedder, errors_before: int) -> str | None:
+    """Fail-closed code when the embed server failed during this question."""
+    return "embed_server_error" if server_error_count(cache_embedder) > errors_before else None
 
 
 def checkpoint_path(args: argparse.Namespace) -> Path:
@@ -466,6 +501,16 @@ def _fail_code(exc: BaseException) -> str:
     return "ingest_error"
 
 
+def _embed_server_profile(cache_embedder):
+    inner = getattr(cache_embedder, "inner", None)
+    client_stats = getattr(inner, "client_stats", None)
+    if not callable(client_stats):
+        return "off"
+    fetch = getattr(inner, "fetch_server_stats", None)
+    return {"client": client_stats(),
+            "server": fetch() if callable(fetch) else "not measured yet"}
+
+
 def write_profile(args, profiler, *, landed_total, sync_commit, cache_embedder, live_device,
                   coverage) -> Path:
     report = profiler.report(landed_turns=landed_total)
@@ -479,6 +524,7 @@ def write_profile(args, profiler, *, landed_total, sync_commit, cache_embedder, 
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", "unset"),
         "cache_coverage": coverage if coverage is not None else "not measured yet",
         "embed_cache": cache_embedder.stats() if cache_embedder else "off",
+        "embed_server": _embed_server_profile(cache_embedder),
     })
     return write_committed(lme_paths.ARTIFACT_DIR, "ingest_profile", report,
                            namespace=f"{args.profile_arm}{_shard_suffix(args)}")
@@ -544,7 +590,8 @@ def _ingest(args: argparse.Namespace) -> None:
         owner_map[qid] = owner
         provider.initialize(session_id=f"{owner}:ingest", agent_identity=owner)
         if cache is not None and cache_embedder is None:
-            cache_embedder = install_cache_embedder(provider, cache)
+            cache_embedder = install_cache_embedder(provider, cache,
+                                                    memo_size=args.live_memo_size)
             cache_embedder.live_device = live_device
             assert_no_cuda(cache_embedder.inner) if live_device == "cpu" else None
         if args.profile:
@@ -560,6 +607,7 @@ def _ingest(args: argparse.Namespace) -> None:
         diag: dict = {"drain_wait_s": None, "queue_wait_s": None, "extraction_wait_s": None,
                       "claims_missing_vec": None, "pending_jobs": None, "parked_jobs": None}
         failed_before = cache_embedder.live_failed if cache_embedder is not None else None
+        server_errors_before = server_error_count(cache_embedder)
         extraction: dict = {}
         landed = 0
         fed = 0
@@ -595,7 +643,10 @@ def _ingest(args: argparse.Namespace) -> None:
             else "not measured yet"
         )
         elapsed = time.monotonic() - t0
-
+        server_reason = server_failure_reason(cache_embedder, server_errors_before)
+        if server_reason is not None and fail_reason in (None, "extraction_stuck",
+                                                         "extraction_timeout", "ingest_error"):
+            fail_reason = server_reason  # the server failing is the root cause
         if fail_reason is None and expected > 0 and landed < max(1, int(expected * 0.5)):
             fail_reason = "verification_failed"
             print(
@@ -619,6 +670,12 @@ def _ingest(args: argparse.Namespace) -> None:
                 write_profile(args, profiler, landed_total=landed_total, sync_commit=sync_commit,
                               cache_embedder=cache_embedder, live_device=live_device,
                               coverage=coverage)
+            if fail_reason == "embed_server_error":
+                provider.shutdown()
+                raise SystemExit(
+                    "reason=embed_server_error: the embed server stopped answering; this shard "
+                    "stopped (fail closed, nothing fell back to the CPU). Restart the server and "
+                    "re-run this shard to resume.")
             continue
 
         done[qid] = {
