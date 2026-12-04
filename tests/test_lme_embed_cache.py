@@ -45,6 +45,7 @@ def _fake_vec(payload: str, dim: int = 768) -> list[float]:
 class _Spy:
     def __init__(self):
         self.payloads: list[str] = []
+        self.calls: list[list[str]] = []
 
 
 def _fake_embedder(spy: _Spy | None = None) -> Embedder:
@@ -53,6 +54,7 @@ def _fake_embedder(spy: _Spy | None = None) -> Embedder:
     def _sync(texts):
         if spy is not None:
             spy.payloads.extend(texts)
+            spy.calls.append(list(texts))
         return [_fake_vec(t) for t in texts]
 
     emb._embed_local_sync = _sync  # type: ignore[method-assign]
@@ -214,3 +216,14 @@ def test_real_fastembed_cache_matches_live(tmp_path):
     for text in texts:
         assert _cos(asyncio.run(wrapped.embed_text(text)), asyncio.run(live.embed_text(text))) >= 0.99999
     assert wrapped.stats()["misses"] == 0
+
+
+def test_long_texts_are_batched_under_a_padded_size_budget(tmp_path):
+    texts = [f"short {i}" for i in range(20)] + ["y" * 6000 + str(i) for i in range(6)]
+    spy = _Spy()
+    build_cache(texts, _fake_embedder(spy), tmp_path / "cache", batch_size=64,
+                max_batch_chars=13000)
+    for call in spy.calls:
+        assert len(call) * max(len(t) for t in call) <= 13000 or len(call) == 1
+    assert sum(len(c) for c in spy.calls) == len(texts)
+    assert max(len(c) for c in spy.calls) > 1

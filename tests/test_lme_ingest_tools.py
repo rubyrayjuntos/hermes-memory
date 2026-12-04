@@ -209,3 +209,48 @@ def test_profile_question_list_is_committed_ids_only():
     assert len(data["question_ids"]) == 8
     assert len(set(data["question_ids"])) == 8
     assert set(data) <= {"selection", "question_ids", "question_types", "source"}
+
+
+def test_gate_sql_keeps_live_final_attempt_leases_pending():
+    sql = EXTRACTION_BACKLOG_SQL
+    assert "status = 'leased' AND (attempts < $2 OR lease_expires_at > now())" in sql
+    assert "lease_expires_at <= now()" in sql
+
+
+def test_queue_idle_waits_for_in_flight_items():
+    from scripts.lme_ingest_tools import QueueNotIdle, await_queue_idle
+
+    async def run():
+        q: asyncio.Queue = asyncio.Queue()
+        q.put_nowait("turn")
+        q.get_nowait()
+
+        async def finish():
+            await asyncio.sleep(0.01)
+            q.task_done()
+
+        task = asyncio.create_task(finish())
+        await await_queue_idle(q, timeout_s=1.0)
+        assert task.done()
+        q.put_nowait("stuck")
+        with pytest.raises(QueueNotIdle):
+            await await_queue_idle(q, timeout_s=0.01)
+
+    asyncio.run(run())
+
+
+def test_reconcile_drops_checkpointed_questions_whose_rows_were_lost():
+    from scripts.lme_ingest_tools import reconcile_done
+
+    done = {
+        "q1": {"owner": "o1", "owner_landed_count": 10},
+        "q2": {"owner": "o2", "owner_landed_count": 8},
+        "q3": {"owner": "o3", "owner_landed_count": 5},
+        "q4": {"owner": "o4"},
+    }
+    landed = {"o1": 10, "o2": 7}
+    backlog = {"o1": {"pending_jobs": 0, "claims_missing_vec": 0},
+               "o3": {"pending_jobs": 0, "claims_missing_vec": 0},
+               "o4": {"pending_jobs": 1, "claims_missing_vec": 0}}
+    stale = reconcile_done(done, landed, backlog)
+    assert stale == ["q2", "q3", "q4"]

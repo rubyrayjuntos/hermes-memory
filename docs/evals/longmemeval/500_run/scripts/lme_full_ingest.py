@@ -43,10 +43,13 @@ from scripts.eval_rerun import (  # noqa: E402
 from scripts.lme_embed_cache import EmbedCache, install_cache_embedder  # noqa: E402
 from scripts.lme_ingest_tools import (  # noqa: E402
     ExtractionDrainTimeout,
+    QueueNotIdle,
     StageProfiler,
+    await_queue_idle,
     extraction_backlog,
     install_ingest_profiler,
     merge_checkpoints,
+    reconcile_done,
     select_shard,
     shard_checkpoint_path,
     wait_for_extraction_drain,
@@ -258,6 +261,51 @@ def wait_for_extraction(provider: HybridAgeMemoryProvider, owner: str, *,
     return provider._run(_gate(), timeout=max_wait_s + 10)
 
 
+def wait_for_write_queue(provider: HybridAgeMemoryProvider, *, max_wait_s: float = 1800.0) -> None:
+    """Every enqueued turn finished _awrite_turn (reception, job enqueue, graph)."""
+    q = provider._write_queue
+    if q is None:
+        return
+    provider._run(await_queue_idle(q, timeout_s=max_wait_s), timeout=max_wait_s + 5)
+
+
+def owner_conversation_count(provider: HybridAgeMemoryProvider, owner: str) -> int:
+    async def _count() -> int:
+        async with provider.pool.acquire() as conn:
+            return int(await conn.fetchval(
+                "SELECT count(*) FROM conversations WHERE agent_identity = $1", owner))
+
+    return provider._run(_count(), timeout=30)
+
+
+def reconcile_checkpoint(provider: HybridAgeMemoryProvider, done: dict, qids: set) -> list:
+    """Drop checkpointed questions whose rows or extraction state are not in the DB.
+
+    Needed because synchronous_commit = off can lose acknowledged commits on a
+    database crash after the JSON checkpoint recorded the question.
+    """
+    owners = {q: m["owner"] for q, m in done.items() if q in qids and m.get("owner")}
+    if not owners:
+        return []
+
+    async def _read():
+        async with provider.pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT agent_identity, count(*)::int AS n FROM conversations "
+                "WHERE agent_identity = ANY($1::text[]) GROUP BY 1",
+                sorted(set(owners.values())),
+            )
+            landed = {r["agent_identity"]: int(r["n"]) for r in rows}
+            backlog = {o: await extraction_backlog(conn, o) for o in set(owners.values())}
+        return landed, backlog
+
+    landed, backlog = provider._run(_read(), timeout=300)
+    stale = reconcile_done({q: done[q] for q in owners}, landed, backlog)
+    for qid in stale:
+        done.pop(qid, None)
+    return stale
+
+
 def read_synchronous_commit(provider: HybridAgeMemoryProvider) -> str:
     async def _show() -> str:
         async with provider.pool.acquire() as conn:
@@ -364,6 +412,14 @@ def _ingest(args: argparse.Namespace) -> None:
     cache_embedder = None
     profiler = StageProfiler() if args.profile else None
     selected = pick_questions(dataset, args)
+    if done:
+        # Read-only check of already-checkpointed owners before resuming.
+        provider.initialize(session_id="lme500:reconcile", agent_identity="lme500_reconcile")
+        stale = reconcile_checkpoint(provider, done, {q["question_id"] for _, q in selected})
+        if stale:
+            print(f"RECONCILE: {len(stale)} checkpointed question(s) no longer match the "
+                  f"database and will be re-ingested: {stale}", flush=True)
+            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
     remaining = [(o, q) for o, q in selected if q["question_id"] not in done]
     t_run_start = time.monotonic()
     print(
@@ -394,9 +450,11 @@ def _ingest(args: argparse.Namespace) -> None:
         t0 = time.monotonic()
         try:
             fed = feed_question(provider, q, owner)
-            landed = wait_for_drain(provider, owner, expected)
+            wait_for_drain(provider, owner, expected)
+            wait_for_write_queue(provider)
             extraction = wait_for_extraction(provider, owner)
-        except (DrainTimeout, ExtractionDrainTimeout) as exc:
+            landed = owner_conversation_count(provider, owner)
+        except (DrainTimeout, QueueNotIdle, ExtractionDrainTimeout) as exc:
             print(f"DRAIN TIMEOUT: {qid} owner={owner}: {exc} -- NOT marking done (fail closed)",
                   flush=True)
             try:

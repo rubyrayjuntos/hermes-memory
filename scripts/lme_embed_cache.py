@@ -198,12 +198,30 @@ def _write_part(parts_dir: Path, n: int, keys: List[bytes], vecs: List[List[floa
     tmp.rename(parts_dir / f"part-{n:06d}.npz")
 
 
+def _padded_batches(ordered: List[tuple], batch_size: int, max_chars: int) -> Iterator[List[tuple]]:
+    """Length-sorted batches whose padded size (count x longest) stays under max_chars.
+
+    Attention memory grows with batch x length^2; one batch of 64 long turns
+    can exhaust RAM, so long texts go in small batches (at least one each).
+    """
+    batch: List[tuple] = []
+    for item in ordered:
+        longest = max([len(item[1])] + [len(t) for _, t in batch])
+        if batch and (len(batch) >= max(1, batch_size) or (len(batch) + 1) * longest > max_chars):
+            yield batch
+            batch = []
+        batch.append(item)
+    if batch:
+        yield batch
+
+
 def build_cache(
     texts: Iterable[str],
     embedder: Any,
     out_dir: Path | str,
     *,
     batch_size: int = 64,
+    max_batch_chars: int = 24000,
     device: str = "cpu",
     dataset_sha256: Optional[str] = None,
     selection: str = "all",
@@ -235,8 +253,8 @@ def build_cache(
     next_part = len(part_files)
     import asyncio
 
-    for start in range(0, len(ordered), max(1, batch_size)):
-        chunk = ordered[start:start + batch_size]
+    finished = 0
+    for chunk in _padded_batches(ordered, batch_size, max_batch_chars):
         vecs = asyncio.run(embedder.embed_texts([t for _, t in chunk]))
         keep_k, keep_v = [], []
         for (key, _), vec in zip(chunk, vecs):
@@ -246,8 +264,9 @@ def build_cache(
         if keep_k:
             _write_part(parts_dir, next_part, keep_k, keep_v)
             next_part += 1
+        finished += len(chunk)
         if progress is not None:
-            progress(min(start + batch_size, len(ordered)), len(ordered))
+            progress(finished, len(ordered))
 
     all_keys: List[np.ndarray] = []
     all_vecs: List[np.ndarray] = []
@@ -298,6 +317,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", default=str(DEFAULT_CACHE_DIR))
     ap.add_argument("--only", help="JSON file with question_ids (e.g. profile_8_questions.json)")
     ap.add_argument("--batch-size", type=int, default=64)
+    ap.add_argument("--max-batch-chars", type=int, default=24000,
+                    help="cap on batch count x longest text (bounds attention memory)")
     ap.add_argument("--device", choices=("cpu", "cuda"), default="cpu",
                     help="cuda is a labelled option (fp32 CUDA EP); cpu matches production")
     ap.add_argument("--model", default="nomic-embed-text")
@@ -318,12 +339,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     t0 = time.monotonic()
 
     def _progress(n: int, total: int) -> None:
-        if n == total or n % (args.batch_size * 50) == 0:
+        if n == total or n // 2000 != getattr(_progress, "last", 0):
+            _progress.last = n // 2000  # type: ignore[attr-defined]
             rate = n / max(time.monotonic() - t0, 1e-9)
             print(f"embedded {n}/{total} new unique texts ({rate:.1f}/s)", flush=True)
 
     manifest = build_cache(
-        texts, embedder, out, batch_size=args.batch_size, device=args.device,
+        texts, embedder, out, batch_size=args.batch_size,
+        max_batch_chars=args.max_batch_chars, device=args.device,
         dataset_sha256=_sha256_files(dataset_path), selection=selection, progress=_progress,
     )
     print(json.dumps({k: manifest[k] for k in ("count", "device", "precision", "content_sha256")}))

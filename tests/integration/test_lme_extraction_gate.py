@@ -46,3 +46,30 @@ def test_gate_counts_pending_extraction_jobs_for_one_owner_only():
             await conn.close()
 
     asyncio.run(run())
+
+
+def test_gate_treats_a_live_final_attempt_lease_as_pending_and_an_expired_one_as_parked():
+    import asyncpg
+    from scripts.lme_ingest_tools import extraction_backlog
+
+    owner = f"lme-gate-{uuid.uuid4().hex[:8]}"
+
+    async def run():
+        conn = await asyncpg.connect(_dsn())
+        try:
+            await conn.execute(
+                "INSERT INTO durable_job (owner, kind, op_id, status, attempts, lease_expires_at)"
+                " VALUES ($1, 'extract_rules', $2, 'leased', 5, now() + interval '5 minutes')",
+                owner, uuid.uuid4().hex)
+            counts = await extraction_backlog(conn, owner)
+            assert (counts["pending_jobs"], counts["parked_jobs"]) == (1, 0)
+            await conn.execute(
+                "UPDATE durable_job SET lease_expires_at = now() - interval '1 minute'"
+                " WHERE owner = $1", owner)
+            counts = await extraction_backlog(conn, owner)
+            assert (counts["pending_jobs"], counts["parked_jobs"]) == (0, 1)
+        finally:
+            await conn.execute("DELETE FROM durable_job WHERE owner = $1", owner)
+            await conn.close()
+
+    asyncio.run(run())

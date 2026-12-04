@@ -23,13 +23,18 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 JOB_MAX_ATTEMPTS = 5  # mirrors hermes_memory.store_jobs.JOB_MAX_ATTEMPTS
-_LIVE = "('pending', 'leased', 'retryable')"
 
+# A leased job on its last attempt is still running until its lease expires
+# (job_claim increments attempts when it leases), so it counts as pending.
 EXTRACTION_BACKLOG_SQL = (
-    f"SELECT count(*) FILTER (WHERE status IN {_LIVE} AND attempts < $2)::int AS pending_jobs, "
-    f"count(*) FILTER (WHERE status = 'failed' OR (status IN {_LIVE} AND attempts >= $2))::int "
-    "AS parked_jobs FROM durable_job WHERE owner = $1 "
-    "AND kind IN ('extract_rules', 'extract_model')"
+    "SELECT count(*) FILTER (WHERE (status IN ('pending', 'retryable') AND attempts < $2) "
+    "OR (status = 'leased' AND (attempts < $2 OR lease_expires_at > now())))::int "
+    "AS pending_jobs, "
+    "count(*) FILTER (WHERE status = 'failed' "
+    "OR (status IN ('pending', 'retryable') AND attempts >= $2) "
+    "OR (status = 'leased' AND attempts >= $2 "
+    "AND (lease_expires_at IS NULL OR lease_expires_at <= now())))::int AS parked_jobs "
+    "FROM durable_job WHERE owner = $1 AND kind IN ('extract_rules', 'extract_model')"
 )
 CLAIMS_MISSING_VEC_SQL = (
     "SELECT count(*)::int FROM claims WHERE owner = $1 AND status = 'grounded' "
@@ -247,3 +252,45 @@ async def wait_for_extraction_drain(
         if clock() - t0 >= max_wait_s:
             raise ExtractionDrainTimeout(last)
         await nap(poll_s)
+
+
+# -- write queue and resume reconciliation ------------------------------------
+
+
+class QueueNotIdle(RuntimeError):
+    """The provider write queue still had unfinished items at the deadline."""
+
+
+async def await_queue_idle(queue: Any, *, timeout_s: float) -> None:
+    """Wait until every queued write called task_done (turn fully processed).
+
+    A turn's ``conversations`` row lands before its reception stage and its
+    extraction job enqueue, so the row count alone can pass too early.
+    """
+    import asyncio
+
+    try:
+        await asyncio.wait_for(queue.join(), timeout=timeout_s)
+    except asyncio.TimeoutError as exc:
+        raise QueueNotIdle(f"write queue not idle after {timeout_s}s "
+                           f"({queue.qsize()} queued)") from exc
+
+
+def reconcile_done(done: Dict[str, dict], landed_by_owner: Dict[str, int],
+                   backlog_by_owner: Dict[str, dict]) -> List[str]:
+    """Question ids whose checkpoint no longer matches the database.
+
+    With ``synchronous_commit = off`` a database crash can drop commits that
+    the JSON checkpoint already recorded. Those questions are re-ingested.
+    """
+    stale: List[str] = []
+    for qid, meta in sorted(done.items()):
+        owner = meta.get("owner")
+        expected = meta.get("owner_landed_count")
+        if expected is not None and int(landed_by_owner.get(owner, 0)) != int(expected):
+            stale.append(qid)
+            continue
+        b = backlog_by_owner.get(owner)
+        if b and (b.get("pending_jobs") or b.get("claims_missing_vec")):
+            stale.append(qid)
+    return stale

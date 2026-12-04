@@ -179,7 +179,12 @@ and misses.
 
 `synchronous_commit = off` only changes durability on a crash: the
 database can lose the last few commits, but nothing becomes inconsistent.
-The resumable checkpoint covers a crash. Set it on the eval database
+Lost commits can include questions the JSON checkpoint already marked
+done. So on every resume the ingest first re-checks each checkpointed
+owner in this shard: its `conversations` count must match the recorded
+`owner_landed_count`, and its extraction backlog must be clean. Questions
+that fail the check are dropped from the checkpoint and ingested again
+(the log line starts with `RECONCILE:`). Set it on the eval database
 only, never on any other database:
 
 ```bash
@@ -215,9 +220,12 @@ for that shard index.
 ### 4d. Extraction drain gate
 
 A question is marked done only after its `conversations` rows have
-landed **and** the extraction drain gate passes: that owner has no
+landed, the provider write queue is idle (every turn has finished its
+reception and job-enqueue stages), **and** the extraction drain gate
+passes: that owner has no
 pending, leased or retryable `extract_rules`/`extract_model` jobs, and
-no grounded current claim without `fact_vec`. Before this gate, the
+no grounded current claim without `fact_vec`. A job leased on its last
+attempt counts as pending until its lease expires. Before this gate, the
 hybrid arm could start before `claims.fact_vec` existed, because only
 the extraction worker writes it. The gate fails closed after
 `LME_EXTRACTION_MAX_WAIT_S` (default 1800 s): it deletes the owner's
