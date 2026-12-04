@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -225,6 +226,50 @@ def test_uninstall_keep_db_keeps_the_volume_and_removes_front_door(tmp_path):
     assert ["docker", "compose", "-p", "hermes-memory", "-f", str(home / "compose.yml"), "down"] in commands
     assert not any("--volumes" in cmd for cmd in commands)
     assert not venv.exists()
+
+
+def test_bundle_without_project_file_still_installs_a_package(tmp_path, monkeypatch):
+    """A wheel install's bundle export has no pyproject.toml. That must not count as success with no venv."""
+    # scripts/architect tests put ``src`` on sys.path, which exposes an egg-info
+    # with the same name and no direct URL. The real install must still be found.
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
+    home = tmp_path / "home"
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "skills").mkdir()
+    runner = Runner()
+    code = install_plugin_skill_config(home=home, distribution=bundle, runner=runner)
+    assert code == 0
+    pip = [call for call in runner.calls if "pip" in call]
+    assert pip, "bundled install produced no pip command"
+    spec = pip[0][-1]
+    assert spec != str(bundle)
+    assert "--break-system-packages" not in pip[0]
+
+
+def test_missing_installable_package_is_a_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr("hermes_memory.librarian_install._installed_spec", lambda: None)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    code = install_plugin_skill_config(home=tmp_path / "home", distribution=bundle, runner=Runner())
+    assert code != 0
+
+
+def test_uninstall_rejects_a_symlinked_install_root(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    outside = tmp_path / "outside"
+    (outside / "venv").mkdir(parents=True)
+    (outside / "venv" / "marker").write_text("keep", encoding="utf-8")
+    (home / "hermes-memory").symlink_to(outside, target_is_directory=True)
+    write_install_state(install_state_path(home), _state(home))
+
+    def runner(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    code = uninstall_main(["--force", "--keep-db"], home=home, runner=runner)
+    assert code != 0
+    assert (outside / "venv" / "marker").read_text(encoding="utf-8") == "keep"
 
 
 def test_uninstall_does_not_follow_a_symlinked_venv(tmp_path):

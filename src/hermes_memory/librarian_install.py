@@ -19,7 +19,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlparse, urlsplit
 
 import yaml
 
@@ -235,7 +235,7 @@ def parse_database(
     return _target_from_uri(dsn)
 
 
-def pip_install_command(python: Path, wheel: Path) -> list[str]:
+def pip_install_command(python: Path, wheel: Path | str) -> list[str]:
     """Install ``wheel`` with the dependencies its metadata declares.
 
     ``--no-deps`` is absent on purpose: ``fastembed`` has no apt package and
@@ -450,12 +450,55 @@ def _run(runner: Callable[..., subprocess.CompletedProcess[str]] | None, cmd: li
     return runner(cmd, env=env)
 
 
-def _package_spec(distribution: Path | None, wheel: Path | None) -> Path | None:
-    if wheel is not None:
-        return wheel
-    if distribution is not None and (distribution / "pyproject.toml").is_file():
-        return distribution
+def _spec_from_direct_url(text: str | None) -> str | None:
+    """Turn PEP 440/610 ``direct_url.json`` into a pip requirement. Do not print it."""
+    if not text:
+        return None
+    try:
+        info = json.loads(text)
+    except ValueError:
+        return None
+    url = info.get("url") if isinstance(info, dict) else None
+    if not isinstance(url, str) or not url:
+        return None
+    vcs = info.get("vcs_info")
+    if isinstance(vcs, dict) and vcs.get("vcs") and vcs.get("commit_id"):
+        return f"{vcs['vcs']}+{url}@{vcs['commit_id']}"
+    if url.startswith("file:"):
+        path = Path(unquote(urlparse(url).path))
+        if (path / "pyproject.toml").is_file():
+            return str(path)
+        return None
+    if url.startswith(("https://", "http://")):
+        return url
     return None
+
+
+def _installed_spec() -> str | None:
+    """An installable copy of hermes-memory that is already on this machine.
+
+    A bundled ``hermes-memory-install`` has no project tree in its export.
+    Several distributions can share the name (an ``egg-info`` next to ``src``
+    and the real install). Use the one whose ``direct_url.json`` pip can install.
+    The URL is not printed.
+    """
+    import importlib.metadata as metadata
+    for dist in metadata.distributions():
+        name = dist.metadata.get("Name") if dist.metadata else None
+        if not isinstance(name, str) or name.lower().replace("_", "-") != "hermes-memory":
+            continue
+        spec = _spec_from_direct_url(dist.read_text("direct_url.json"))
+        if spec:
+            return spec
+    return None
+
+
+def _package_spec(distribution: Path | None, wheel: Path | None) -> str | None:
+    if wheel is not None:
+        return str(wheel)
+    if distribution is not None and (distribution / "pyproject.toml").is_file():
+        return str(distribution)
+    return _installed_spec()
 
 
 def _pinned_skill(distribution: Path | None) -> Path | None:
@@ -486,16 +529,18 @@ def install_plugin_skill_config(
         print("Choice: yes")
     env = os.environ.copy()
     spec = _package_spec(distribution, wheel)
-    if spec is not None:
-        venv = home / "hermes-memory" / "venv"
-        created = _run(runner, [sys.executable, "-m", "venv", str(venv)], env)
-        if created.returncode != 0:
-            print("Librarian: virtual environment failed.", file=sys.stderr)
-            return created.returncode
-        installed = _run(runner, pip_install_command(venv / "bin" / "python", spec), env)
-        if installed.returncode != 0:
-            print("Librarian: pip install failed.", file=sys.stderr)
-            return installed.returncode
+    if spec is None:
+        print("Librarian: no installable package for the dedicated environment.", file=sys.stderr)
+        return 1
+    venv = home / "hermes-memory" / "venv"
+    created = _run(runner, [sys.executable, "-m", "venv", str(venv)], env)
+    if created.returncode != 0:
+        print("Librarian: virtual environment failed.", file=sys.stderr)
+        return created.returncode
+    installed = _run(runner, pip_install_command(venv / "bin" / "python", spec), env)
+    if installed.returncode != 0:
+        print("Librarian: pip install failed.", file=sys.stderr)
+        return installed.returncode
     skill_file = _pinned_skill(distribution)
     if skill_file is not None:
         destination = home / "hermes-memory" / "skills" / "librarian-setup"
@@ -507,17 +552,29 @@ def install_plugin_skill_config(
     return 0
 
 
+def _assert_not_redirected(home: Path, path: Path) -> None:
+    """Refuse a symlink anywhere from ``path`` up through the install root."""
+    probe = path
+    while True:
+        if probe.is_symlink():
+            raise InstallError("refusing to remove a path through a symlink")
+        if probe == home:
+            break
+        parent = probe.parent
+        if parent == probe:
+            break
+        probe = parent
+
+
 def remove_front_door(home: Path) -> None:
     """Remove the venv and skill wiring this installer added. Does not touch a database."""
     root = home / "hermes-memory"
     venv = root / "venv"
-    if venv.is_symlink():
-        raise InstallError("refusing to remove a symlinked virtual environment")
+    skills = root / "skills"
+    _assert_not_redirected(home, venv)
+    _assert_not_redirected(home, skills)
     if venv.is_dir():
         shutil.rmtree(venv)
-    skills = root / "skills"
-    if skills.is_symlink():
-        raise InstallError("refusing to remove a symlinked skill directory")
     if skills.exists():
         shutil.rmtree(skills)
     config_path = home / "config.yaml"
