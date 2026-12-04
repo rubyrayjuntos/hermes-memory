@@ -31,8 +31,12 @@ Thumbs.db
 .worktrees/
 ui/graph-explorer/node_modules/
 
-# LongMemEval 500-run local artifacts (checkpoints, traces, ledgers)
-docs/evals/longmemeval/500_run/artifacts/
+# LongMemEval 500-run local artifacts. Full-text traces stay untracked.
+# committed/ is the narrow exception: judgments, metrics, id/hash/summary
+# traces, checkpoint metadata, and resource logs.
+docs/evals/longmemeval/500_run/artifacts/**
+!docs/evals/longmemeval/500_run/artifacts/committed/
+!docs/evals/longmemeval/500_run/artifacts/committed/**
 
 # lockfile policy undecided — do not commit until decided
 uv.lock

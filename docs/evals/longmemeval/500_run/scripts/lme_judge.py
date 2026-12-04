@@ -12,14 +12,30 @@ model_zoo['gpt-4o'] in the official script).
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 import lme_paths
 
 lme_paths.ensure_import_paths()
+if str(lme_paths.REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
-from lme_openrouter_client import JUDGE_MODEL, Ledger, SpendCapHit, call_openrouter  # noqa: E402
+from lme_openrouter_client import (  # noqa: E402
+    JUDGE_MODEL,
+    Ledger,
+    SpendCapHit,
+    call_openrouter,
+    estimate_judge_usd,
+)
+from scripts.eval_answer_only import NOT_MEASURED, reported_cost  # noqa: E402
+from scripts.eval_rerun import (  # noqa: E402
+    ResourceSampler,
+    completion_namespace,
+    wrap_phase,
+    write_committed,
+)
 
 DATASET_PATH = lme_paths.dataset_path()
 TRACE_DIR = lme_paths.TRACE_DIR
@@ -62,18 +78,38 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--condition", required=True,
                      choices=["no_memory", "full_context", "tiered_off", "tiered_on"])
+    ap.add_argument("--cpu-only", action="store_true")
     args = ap.parse_args()
+    namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
+
+    def _run() -> None:
+        _judge(args, namespace)
+
+    wrap_phase(
+        "judge",
+        _run,
+        sampler=ResourceSampler(),
+        machine=os.environ.get("LME_MACHINE"),
+        cpu_only=args.cpu_only,
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"judge_resource_log_{namespace}.json",
+        env=os.environ,
+    )
+
+
+def _judge(args, namespace: str) -> None:
 
     dataset = json.load(open(DATASET_PATH))
     qid2q = {q["question_id"]: q for q in dataset}
 
-    hyp_path = TRACE_DIR / f"{args.condition}.jsonl"
+    hyp_path = TRACE_DIR / f"{namespace}.jsonl"
     hypotheses = load_jsonl(hyp_path)
-    out_path = JUDGE_DIR / f"{args.condition}.jsonl"
+    out_path = JUDGE_DIR / f"{namespace}.jsonl"
     already = {r["question_id"] for r in load_jsonl(out_path)}
 
-    ledger = Ledger("judge", cap_usd=3.0)  # small separate cap; judge calls are tiny
+    ledger_name = "judge__cpu" if args.cpu_only else "judge"
+    ledger = Ledger(ledger_name, cap_usd=3.0)  # small separate cap; judge calls are tiny
     n_done = 0
+    judgments = []
     for entry in hypotheses:
         qid = entry["question_id"]
         if qid in already:
@@ -86,28 +122,46 @@ def main():
         abstention = qid.endswith("_abs")
         prompt = get_anscheck_prompt(qtype, q["question"], q["answer"], entry["hypothesis"],
                                       abstention=abstention)
-        est_cost = len(prompt) / 4 / 1e6 * 2.5 + 10 / 1e6 * 10.0
+        est_cost = estimate_judge_usd(len(prompt))
         try:
             ledger.check_room(est_cost)
         except SpendCapHit as e:
             print(f"SPEND CAP HIT, stopping cleanly: {e}")
             break
         result = call_openrouter(JUDGE_MODEL, prompt, max_tokens=10)
-        actual_cost = (result["prompt_tokens"] * 2.5 + result["completion_tokens"] * 10.0) / 1e6
-        ledger.record(actual_cost, {"question_id": qid, "condition": args.condition})
+        cost = reported_cost(result)
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": args.condition})
         label = "yes" in result["content"].lower()
         row = {
             "question_id": qid, "condition": args.condition, "question_type": qtype,
             "abstention": abstention, "judge_model": JUDGE_MODEL,
             "judge_verdict_raw": result["content"], "label_correct": label,
-            "cost_usd": actual_cost,
+            "prompt_tokens": result["prompt_tokens"],
+            "completion_tokens": result["completion_tokens"],
+            "latency_s": result["elapsed_s"],
+            "cost_usd": cost,
         }
+        judgments.append({
+            "question_id": qid,
+            "condition": args.condition,
+            "question_type": qtype,
+            "label_correct": label,
+            "cost_usd": cost,
+        })
         with open(out_path, "a") as f:
             f.write(json.dumps(row) + "\n")
         n_done += 1
         print(f"  {qid} [{qtype}{'/_abs' if abstention else ''}]: {label} "
               f"(ledger ${ledger.total_usd:.4f})", flush=True)
 
+    if judgments:
+        write_committed(
+            lme_paths.ARTIFACT_DIR,
+            "judgments",
+            {"condition": namespace, "judgments": judgments},
+            namespace=namespace,
+            merge_key="question_id",
+        )
     print(f"Judged {n_done} new entries for {args.condition} "
           f"({len(already)+n_done}/{len(hypotheses)} total).")
 
