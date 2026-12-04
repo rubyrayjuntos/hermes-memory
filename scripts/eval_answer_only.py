@@ -160,6 +160,30 @@ def refuse_if_head_missing(*, applied_versions, expected, apply_migrations=None)
         raise SystemExit("refusing: migration head missing " + ", ".join(missing))
 
 
+def landing_counts_from_row(row) -> tuple[int, int]:
+    """Return ``(landed, landable)``.
+
+    ``LANDING_SQL`` selects landable first, then landed.
+    """
+    landable = int(row[0])
+    landed = int(row[1])
+    return landed, landable
+
+
+def read_landing_counts(dsn: str) -> tuple[int, int]:
+    """SELECT embedding coverage. Does not use the provider pool or apply migrations."""
+    import psycopg
+
+    try:
+        with psycopg.connect(dsn) as conn:
+            row = conn.execute(LANDING_SQL).fetchone()
+    except Exception as exc:
+        raise SystemExit("refusing: could not read landing counts") from exc
+    if row is None:
+        raise SystemExit("refusing: landing counts missing")
+    return landing_counts_from_row(row)
+
+
 def read_applied_versions(dsn: str) -> list[str]:
     """SELECT migration_history. Does not apply migrations and does not log the DSN."""
     import psycopg

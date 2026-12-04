@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 from scripts.eval_answer_only import (
@@ -116,6 +117,17 @@ class ResourceSampler:
         return False
 
 
+def completion_namespace(condition: str, *, cpu_only: bool) -> str:
+    """Trace and artifact name for one answer arm.
+
+    The CPU-only arm keeps the ingest checkpoint and does not reuse the GPU
+    arm's completed question ids.
+    """
+    if cpu_only:
+        return f"{condition}__cpu"
+    return condition
+
+
 def apply_cpu_only(env: dict) -> dict:
     """Hide CUDA on the T1000 host. The value is empty, not unset."""
     out = dict(env)
@@ -124,15 +136,28 @@ def apply_cpu_only(env: dict) -> dict:
     return out
 
 
-def wrap_phase(name, work, *, sampler, machine, cpu_only, log_path, env=None):
+def wrap_phase(name, work, *, sampler, machine, cpu_only, log_path, env=None, sample_interval_s=0.25):
     if cpu_only:
         source = env if env is not None else os.environ
         updated = apply_cpu_only(dict(source))
         source["CUDA_VISIBLE_DEVICES"] = updated["CUDA_VISIBLE_DEVICES"]
         source["LME_MACHINE"] = updated["LME_MACHINE"]
         machine = MACHINE_CPU_ONLY
-    with sampler:
+    stop = threading.Event()
+
+    def _sample_while_running() -> None:
+        while not stop.is_set():
+            sampler.sample()
+            stop.wait(sample_interval_s)
+
+    worker = threading.Thread(target=_sample_while_running, daemon=True)
+    worker.start()
+    try:
         result = work()
+    finally:
+        stop.set()
+        worker.join(timeout=max(1.0, sample_interval_s * 4))
+        sampler.sample()
     report = sampler.report()
     report["phase"] = name
     report["machine"] = machine_label(machine)
@@ -175,10 +200,29 @@ RAW_TRACE_KEYS = {
 }
 
 
-def write_committed(root, kind: str, payload: dict) -> Path:
+def _merge_rows(previous: list, new: list, key: str) -> list:
+    order: list = []
+    by_id = {}
+    for row in list(previous) + list(new):
+        row_id = row.get(key)
+        if row_id not in by_id:
+            order.append(row_id)
+        by_id[row_id] = row
+    return [by_id[row_id] for row_id in order]
+
+
+def write_committed(root, kind: str, payload: dict, *, namespace: str | None = None, merge_key: str | None = None) -> Path:
     if kind not in COMMITTED_KINDS:
         raise ValueError(f"refusing kind {kind}")
-    dest = Path(root) / "committed" / f"{kind}.json"
+    filename = f"{kind}.json" if not namespace else f"{kind}_{namespace}.json"
+    dest = Path(root) / "committed" / filename
+    if merge_key and dest.is_file():
+        previous = json.loads(dest.read_text())
+        merged = dict(payload)
+        for field in ("traces", "questions", "judgments"):
+            if field in payload and isinstance(previous.get(field), list):
+                merged[field] = _merge_rows(previous[field], payload[field], merge_key)
+        payload = merged
     write_harness_json(payload, dest)
     return dest
 

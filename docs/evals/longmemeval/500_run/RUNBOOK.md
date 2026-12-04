@@ -109,11 +109,12 @@ the gitignored `artifacts/` tree.
 
 ## 6. CPU-only arm on the same host
 
-Same database, answer-only, CUDA hidden. This does not re-ingest.
+Same database and the same ingest checkpoint, answer-only, CUDA hidden. This does not re-ingest. The trace file is `artifacts/lme_traces/tiered_on__cpu.jsonl`, so questions already answered on the GPU are answered again here. The GPU `tiered_on` trace and its resource log stay in place.
 
 ```bash
 export LME_MACHINE="CPU-only on T1000 host"
 CUDA_VISIBLE_DEVICES= python scripts/lme_generate_tiered.py --condition tiered_on --cpu-only
+CUDA_VISIBLE_DEVICES= python scripts/lme_judge.py --condition tiered_on --cpu-only
 ```
 
 A separate CPU-only ingest uses its own artifact directory so the T1000

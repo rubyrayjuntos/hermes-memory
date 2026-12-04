@@ -14,6 +14,7 @@ from scripts.eval_rerun import (
     COMMITTED_KINDS,
     ResourceSampler,
     apply_cpu_only,
+    completion_namespace,
     publish_checkpoint,
     publish_retrieval_trace,
     read_proc_peak_rss,
@@ -87,6 +88,78 @@ def test_wrap_phase_samples_around_the_work_and_writes_a_resource_log(tmp_path):
     assert report["machine"] == "Ray's Quadro T1000 4 GB"
     saved = json.loads(log_path.read_text())
     assert saved["phase"] == "ingest"
+
+
+def test_wrap_phase_records_vram_that_peaks_during_the_work():
+    import time
+
+    calls = {"n": 0}
+
+    def vram():
+        calls["n"] += 1
+        return 1 if calls["n"] <= 2 else 40
+
+    def work():
+        deadline = time.monotonic() + 1
+        while calls["n"] <= 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        calls["during"] = calls["n"]
+
+    sampler = ResourceSampler(rss_reader=lambda: 5, vram_reader=vram)
+    _result, report = wrap_phase(
+        "ingest",
+        work,
+        sampler=sampler,
+        machine="Ray's Quadro T1000 4 GB",
+        cpu_only=False,
+        log_path=None,
+        sample_interval_s=0.01,
+    )
+    assert calls["during"] > 2
+    assert report["peak_vram"] == 40
+
+
+def test_cpu_only_answer_namespace_is_separate_from_the_gpu_trace():
+    assert completion_namespace("tiered_on", cpu_only=False) == "tiered_on"
+    assert completion_namespace("tiered_on", cpu_only=True) == "tiered_on__cpu"
+
+
+def test_committed_namespaces_do_not_overwrite_and_resume_merges(tmp_path):
+    write_committed(
+        tmp_path,
+        "retrieval_traces",
+        {"traces": [{"question_id": "a", "turn_ids": [1]}]},
+        namespace="tiered_off",
+        merge_key="question_id",
+    )
+    write_committed(
+        tmp_path,
+        "retrieval_traces",
+        {"traces": [{"question_id": "b", "turn_ids": [2]}]},
+        namespace="tiered_on",
+        merge_key="question_id",
+    )
+    off = json.loads((tmp_path / "committed" / "retrieval_traces_tiered_off.json").read_text())
+    on = json.loads((tmp_path / "committed" / "retrieval_traces_tiered_on.json").read_text())
+    assert [row["question_id"] for row in off["traces"]] == ["a"]
+    assert [row["question_id"] for row in on["traces"]] == ["b"]
+    write_committed(
+        tmp_path,
+        "retrieval_traces",
+        {"traces": [{"question_id": "c", "turn_ids": [3]}]},
+        namespace="tiered_off",
+        merge_key="question_id",
+    )
+    off = json.loads((tmp_path / "committed" / "retrieval_traces_tiered_off.json").read_text())
+    assert [row["question_id"] for row in off["traces"]] == ["a", "c"]
+
+
+def test_tiered_answer_counts_landings_without_the_provider_pool():
+    text = (RUN / "scripts" / "lme_generate_tiered.py").read_text()
+    before_loop = text.split("for qid in remaining", 1)[0]
+    assert "read_landing_counts" in before_loop
+    assert "provider.pool" not in before_loop
+    assert 'completion_namespace' in text
 
 
 def test_wrap_phase_cpu_only_sets_the_env_it_is_given():

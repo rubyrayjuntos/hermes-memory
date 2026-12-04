@@ -53,17 +53,18 @@ from lme_openrouter_client import (  # noqa: E402
     estimate_answer_usd,
 )
 from scripts.eval_answer_only import (  # noqa: E402
-    LANDING_SQL,
     NOT_MEASURED,
     apply_baseline,
-    count_memory_llm_calls,
     assert_landing_ratio,
+    count_memory_llm_calls,
     preflight_schema,
     read_applied_versions,
+    read_landing_counts,
     reported_cost,
 )
 from scripts.eval_rerun import (  # noqa: E402
     ResourceSampler,
+    completion_namespace,
     publish_retrieval_trace,
     wrap_phase,
     write_committed,
@@ -122,9 +123,10 @@ def main():
     ap.add_argument("--limit", type=int, default=None,
                     help="manual or weekly live smoke, for example 30; omit for the full set")
     args = ap.parse_args()
+    namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
 
     def _run() -> None:
-        _generate(args)
+        _generate(args, namespace)
 
     wrap_phase(
         "answer",
@@ -132,12 +134,12 @@ def main():
         sampler=ResourceSampler(),
         machine=os.environ.get("LME_MACHINE"),
         cpu_only=args.cpu_only,
-        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"answer_resource_log_{args.condition}.json",
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"answer_resource_log_{namespace}.json",
         env=os.environ,
     )
 
 
-def _generate(args) -> None:
+def _generate(args, namespace: str) -> None:
     tiered_on = args.condition == "tiered_on"
 
     dataset = json.load(open(DATASET_PATH))
@@ -146,7 +148,7 @@ def _generate(args) -> None:
     owner_map = ckpt["owner_map"]
     ingested_qids = set(ckpt["done"].keys())
 
-    done = load_trace(args.condition)
+    done = load_trace(namespace)
     remaining = [qid for qid in dataset_by_id if qid in ingested_qids and qid not in done]
     if args.limit is not None:
         remaining = remaining[:args.limit]
@@ -154,28 +156,23 @@ def _generate(args) -> None:
     print(f"{args.condition}: {len(done)} done, {len(remaining)} remaining "
           f"(ingested so far), {len(not_yet_ingested)} not yet ingested", flush=True)
 
-    ledger = Ledger("main_three", cap_usd=15.0)
+    ledger_name = "main_three__cpu" if args.cpu_only else "main_three"
+    ledger = Ledger(ledger_name, cap_usd=15.0)
     cfg = load_config()
     preflight_schema(
         cfg.dsn,
         read_versions=read_applied_versions,
         expected=list_expected_versions(),
     )
+    landed, landable = read_landing_counts(cfg.dsn)
+    print(f"landing gate: landed={landed} landable={landable}; vertex fraction: {NOT_MEASURED}", flush=True)
+    assert_landing_ratio(landed, landable)
     apply_baseline(cfg)
     memory_calls = count_memory_llm_calls(cfg, lambda: None)
     cfg.tiered_injection = tiered_on
     provider = HybridAgeMemoryProvider(config=cfg)
     provider.config.queue_maxsize = 4096
     provider.config.tiered_injection = tiered_on
-
-    async def _counts():
-        async with provider.pool.acquire() as conn:
-            row = await conn.fetchrow(LANDING_SQL)
-            return int(row["landed"]), int(row["landable"])
-
-    landed, landable = provider._run(_counts(), timeout=30)
-    print(f"landing gate: landed={landed} landable={landable}; vertex fraction: {NOT_MEASURED}", flush=True)
-    assert_landing_ratio(landed, landable)
     published = []
     metrics = []
 
@@ -254,7 +251,7 @@ def _generate(args) -> None:
             "evidence_turn_count": len(evidence_turns),
             "evidence_turn_recall": turn_recall,
         }
-        append_trace(args.condition, row)
+        append_trace(namespace, row)
         metrics.append({
             "question_id": qid,
             "condition": args.condition,
@@ -271,9 +268,21 @@ def _generate(args) -> None:
               f"cost={cost} (ledger ${ledger.total_usd:.4f})", flush=True)
 
     if published:
-        write_committed(lme_paths.ARTIFACT_DIR, "retrieval_traces", {"traces": published})
+        write_committed(
+            lme_paths.ARTIFACT_DIR,
+            "retrieval_traces",
+            {"traces": published},
+            namespace=namespace,
+            merge_key="question_id",
+        )
     if metrics:
-        write_committed(lme_paths.ARTIFACT_DIR, "per_question_metrics", {"questions": metrics})
+        write_committed(
+            lme_paths.ARTIFACT_DIR,
+            "per_question_metrics",
+            {"questions": metrics},
+            namespace=namespace,
+            merge_key="question_id",
+        )
     provider.shutdown()
     if not_yet_ingested:
         print(f"NOTE: {len(not_yet_ingested)} questions not yet ingested, "

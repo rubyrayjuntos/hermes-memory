@@ -16,6 +16,7 @@ from scripts.eval_answer_only import (
     assert_answer_only,
     build_report,
     count_memory_llm_calls,
+    landing_counts_from_row,
     machine_label,
     main,
     record_api_usage,
@@ -115,6 +116,11 @@ def test_vertex_fraction_does_not_block_a_passing_embedding_gate():
         vertex_fraction=0.0,
     )
     assert seen == ["q1"]
+
+
+def test_landing_sql_row_returns_landed_then_landable():
+    # The SELECT lists landable first, then landed.
+    assert landing_counts_from_row((100, 98)) == (98, 100)
 
 
 def test_zero_landable_rows_exit_before_the_answer_stub():

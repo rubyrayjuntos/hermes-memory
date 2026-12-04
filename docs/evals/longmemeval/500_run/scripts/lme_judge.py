@@ -30,7 +30,12 @@ from lme_openrouter_client import (  # noqa: E402
     estimate_judge_usd,
 )
 from scripts.eval_answer_only import NOT_MEASURED, reported_cost  # noqa: E402
-from scripts.eval_rerun import ResourceSampler, wrap_phase, write_committed  # noqa: E402
+from scripts.eval_rerun import (  # noqa: E402
+    ResourceSampler,
+    completion_namespace,
+    wrap_phase,
+    write_committed,
+)
 
 DATASET_PATH = lme_paths.dataset_path()
 TRACE_DIR = lme_paths.TRACE_DIR
@@ -75,9 +80,10 @@ def main():
                      choices=["no_memory", "full_context", "tiered_off", "tiered_on"])
     ap.add_argument("--cpu-only", action="store_true")
     args = ap.parse_args()
+    namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
 
     def _run() -> None:
-        _judge(args)
+        _judge(args, namespace)
 
     wrap_phase(
         "judge",
@@ -85,22 +91,23 @@ def main():
         sampler=ResourceSampler(),
         machine=os.environ.get("LME_MACHINE"),
         cpu_only=args.cpu_only,
-        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"judge_resource_log_{args.condition}.json",
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"judge_resource_log_{namespace}.json",
         env=os.environ,
     )
 
 
-def _judge(args) -> None:
+def _judge(args, namespace: str) -> None:
 
     dataset = json.load(open(DATASET_PATH))
     qid2q = {q["question_id"]: q for q in dataset}
 
-    hyp_path = TRACE_DIR / f"{args.condition}.jsonl"
+    hyp_path = TRACE_DIR / f"{namespace}.jsonl"
     hypotheses = load_jsonl(hyp_path)
-    out_path = JUDGE_DIR / f"{args.condition}.jsonl"
+    out_path = JUDGE_DIR / f"{namespace}.jsonl"
     already = {r["question_id"] for r in load_jsonl(out_path)}
 
-    ledger = Ledger("judge", cap_usd=3.0)  # small separate cap; judge calls are tiny
+    ledger_name = "judge__cpu" if args.cpu_only else "judge"
+    ledger = Ledger(ledger_name, cap_usd=3.0)  # small separate cap; judge calls are tiny
     n_done = 0
     judgments = []
     for entry in hypotheses:
@@ -151,7 +158,9 @@ def _judge(args) -> None:
         write_committed(
             lme_paths.ARTIFACT_DIR,
             "judgments",
-            {"condition": args.condition, "judgments": judgments},
+            {"condition": namespace, "judgments": judgments},
+            namespace=namespace,
+            merge_key="question_id",
         )
     print(f"Judged {n_done} new entries for {args.condition} "
           f"({len(already)+n_done}/{len(hypotheses)} total).")
