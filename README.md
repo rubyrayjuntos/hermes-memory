@@ -68,7 +68,7 @@ Default answering does not call it. The pane's mention-edge view calls the same 
 | Piece | State in v1.0.1 |
 |---|---|
 | Work capture | `work_capture: false`. Tables exist for work items and events. Gate G5 has not flipped the default (`config.py`). Leave it off unless you are ready to inspect the rows |
-| Visualizer | Install still starts a read-only inspector on `http://127.0.0.1:7890/api/librarian/pane` (fountain page) and `http://127.0.0.1:7890/api/librarian/explorer` (claims explorer). Open those in a browser. The in-Hermes Graph page is experimental and off by default: `GRAPH_EXPLORER_EXPERIMENTAL` is false, and the page embeds only after `localStorage.setItem('hermes.graphExplorerExperimental', '1')` and a reload. With the flag off, pinning `desktop-plugins/graph-explorer/` shows a notice and does not iframe the inspector. Hermes blocks `127.0.0.1` on the `@url` accessor; the plugin does not bypass that guard. The embed stays experimental. Neither page is on the path that answers. |
+| Visualizer | Install still starts a read-only inspector on `http://127.0.0.1:7890/api/librarian/pane` (fountain page) and `http://127.0.0.1:7890/api/librarian/explorer` (claims explorer). Open those in a browser. Do not attach them with `@url`. The in-Hermes Graph page is experimental and off by default. `GRAPH_EXPLORER_EXPERIMENTAL` is false (`desktop-plugins/graph-explorer/plugin.js` and `src/hermes_memory/graph_explorer_page.py`). The page embeds only after `localStorage.setItem('hermes.graphExplorerExperimental', '1')` and a reload. With the flag off, pinning `desktop-plugins/graph-explorer/` shows a notice and does not embed the inspector. Hermes blocks `127.0.0.1` on the `@url` accessor, and the plugin does not bypass that guard. The embed stays experimental. Neither page is on the path that answers. |
 
 Recall works with the inspector closed.
 
@@ -183,7 +183,7 @@ python scripts/release_gate.py
 
 Checked against the issue tracker on 2026-12-03:
 
-- [#118](https://github.com/rubyrayjuntos/hermes-memory/issues/118) (open): text containing `$` does not get a graph vertex. The failure is logged. The conversation row is still stored and still retrievable by vector search. The graph is missing those entities.
+- [#118](https://github.com/rubyrayjuntos/hermes-memory/issues/118) is fixed in #133. Graph string values are bound as an agtype map. The issue is closed.
 - [#119](https://github.com/rubyrayjuntos/hermes-memory/issues/119) (open): under a heavy write burst, a memory write can be dropped with a WARNING when the queue and the durable outbox fallback are both saturated.
 - [#125](https://github.com/rubyrayjuntos/hermes-memory/issues/125) (open): a passport-isolation property test fails on a clean `main` checkout. The changelog records no known user-facing impact.
 - [#123](https://github.com/rubyrayjuntos/hermes-memory/issues/123) is fixed in v1.0.1. The per-turn noun lookup is scoped to the current turn's slugs (`candidate_label_slugs` in `src/hermes_memory/extract_nouns.py`, `Store.fetch_noun_labels_for_slugs`).

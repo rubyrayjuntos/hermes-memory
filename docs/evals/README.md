@@ -97,9 +97,7 @@ Full results, with methodology and those caveats, will land in a later release.
 
 Status checked 2026-12-03:
 
-- [#118](https://github.com/rubyrayjuntos/hermes-memory/issues/118) (open): text containing a `$`
-  (prices, shell variables) doesn't get a graph vertex. The failure is logged and the
-  conversation is still stored and retrievable, but the graph is missing those entities.
+- [#118](https://github.com/rubyrayjuntos/hermes-memory/issues/118) was open when this dry run was written. It is closed in #133: graph string values are bound as an agtype map. The dry-run report still names the old failure.
 - [#119](https://github.com/rubyrayjuntos/hermes-memory/issues/119) (open): under very heavy write bursts,
   a memory write can be dropped with only a WARNING log line, when both the queue and its
   durable outbox fallback are saturated.
