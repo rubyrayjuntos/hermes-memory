@@ -2,6 +2,19 @@
 
 Thanks for your interest in contributing.
 
+## Start here
+
+The public plan is [`ROADMAP.md`](ROADMAP.md). Read the sprint table and take an item that is not blocked. Open a pull request. The maintainer merges.
+
+Use the labels that already exist on the repository:
+
+- `good first issue` — a bounded first change
+- `help wanted` — a change that needs a contributor
+
+[`ROADMAP.md`](ROADMAP.md) also recommends the names `good-first-issue` and `help-wanted`. Those hyphenated labels are not on the repository today. The labels that exist are `good first issue` and `help wanted`. Do not file a second roadmap. `ROADMAP.md` is on `main`.
+
+Sprint 1 adds the module-flag rules and the `*_eval` database rule to this page. Until that sprint, the rules in the sections below are the ones to follow.
+
 ## First contribution (external)
 
 1. Fork and clone; create a branch from `main`.

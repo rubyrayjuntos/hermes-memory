@@ -126,9 +126,19 @@ def subprocess_runner(argv: list[str], *, cwd: Path, env: dict[str, str]):
 
 def _stage_source(repo: Path, destination: Path) -> None:
     # Do not copy .env, arbitrary operator files, Git internals or linked paths.
-    allowed = {"src", "tests", "scripts", "sql", "docs", ".github", "skills", "docker"}
-    allowed |= {"pyproject.toml", "setup.py", "hermes_build_info.py", "README.md", "LICENSE", ".env.example"}
-    ignored = shutil.ignore_patterns("__pycache__", "*.egg-info", ".env", ".env.local", ".venv")
+    # ui, legacy, and desktop-plugins are read by the unit suite
+    # (explorer version, graph_extractor, Graph page).
+    allowed = {
+        "src", "tests", "scripts", "sql", "docs", ".github", "skills", "docker",
+        "ui", "legacy", "desktop-plugins",
+    }
+    allowed |= {
+        "pyproject.toml", "setup.py", "hermes_build_info.py", "README.md",
+        "RELEASE_CRITERIA.md", "LICENSE", ".env.example",
+    }
+    ignored = shutil.ignore_patterns(
+        "__pycache__", "*.egg-info", ".env", ".env.local", ".venv", "node_modules",
+    )
 
     def ignore(directory, names):
         return set(ignored(directory, names)) | {
