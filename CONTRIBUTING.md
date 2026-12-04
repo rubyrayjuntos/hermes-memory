@@ -4,7 +4,11 @@ Thanks for your interest in contributing.
 
 ## Start here
 
-The public plan is [`ROADMAP.md`](ROADMAP.md). Read the sprint table and take an item that is not blocked. Open a pull request. The maintainer merges.
+The public plan is [`ROADMAP.md`](ROADMAP.md). The principles are [`PRINCIPLES.md`](PRINCIPLES.md). Read both, then the sprint table, and take an item that is not blocked. Open a pull request. The maintainer merges.
+
+The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). A module should be addable without editing the core. The loader that installs one is Sprint 1 and is not built yet. Build against the contract, and do not invent resource or data-exposure numbers the manifest does not declare.
+
+Design talk belongs in [GitHub Discussions](https://github.com/rubyrayjuntos/hermes-memory/discussions). Bugs and tasks belong in issues. That is the channel for now. RFCs come later, once there are contributors. There is no governance board. The [readiness rule](ROADMAP.md#readiness) says when this project actively invites module authors. Writing a doc or opening an issue is not that invitation.
 
 Use the labels that already exist on the repository:
 

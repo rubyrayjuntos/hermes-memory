@@ -9,6 +9,7 @@ Unofficial community plugin, provider name `hybrid-age`. Package `hermes-memory`
 
 ## Read next
 
+- **[PRINCIPLES.md](PRINCIPLES.md)** — seven principles: accessible, purposeful compute, owned, inspectable, optional complexity, evidence, and a community voice.
 - **[ROADMAP.md](ROADMAP.md)** — the public plan. Sprint 0 is the v1.0.2 patch. New behavior merges turned off until its own recorded comparison says to turn it on.
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — how to set up, test, and open a pull request. The maintainer merges.
 - **[docs/README.md](docs/README.md)** — map of the spec, the pane contract, and the archive.
@@ -75,6 +76,8 @@ Recall works with the inspector closed.
 ## Compute-aware memory
 
 The direction is local-first. Do the deterministic step first, and call a model only where that step is not enough. Embeddings already run in-process. Facts are extracted by rules unless you opt into a model. A general LLM stays off the prompt path. Later sprints on the roadmap add small task-specific models (a router, a tagger, a reranker) beside the rules, still local, still off until a recorded comparison says otherwise. Answering stays vector retrieval until that comparison is in the repo.
+
+That split is [principle 2](PRINCIPLES.md) (computational proportionality). Accessibility and efficiency — calls, cost, memory, CPU-only, offline, latency, throughput, and bytes that leave the machine — are a release metric in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md). Those figures are not measured yet.
 
 ## Quick start
 

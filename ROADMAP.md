@@ -21,11 +21,42 @@ The version in `pyproject.toml` on `main` at the v1.0.1 tag is `1.0.1`. Sprint t
 
 Recommended, not created: one GitHub milestone per sprint below, and the labels `good-first-issue` and `help-wanted` on backlog cuts. This file does not create issues, milestones, or labels.
 
+For the accessibility metrics in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md), a missing number is **not measured yet**. That phrase does not replace `not run` or `unknown` on the older rows.
+
+## Horizons
+
+Three horizons sit on top of the sprints. They do not move a date, drop an item, or change a must-be-green cell in the date table.
+
+**I — The product.** A useful core one person can install and trust. Sprint 0, the visualizer page (item V), and the core accuracy track through v1.6.0 (items 3 and 5–8). Optional modules stay off. The principles are [PRINCIPLES.md](PRINCIPLES.md).
+
+**II — The platform.** The contract other people build on, without editing the core: the module manifest, the extension interface, one small reference module, the eval harness, and contributor docs. That is Sprint 1 (items 1, 2, and 4). The reference module is item 1's fixture, documented so someone can copy it. Contributor onboarding is item 4, not a note that waits until after the sprint. The field list is [the manifest contract](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). The harness records the accessibility metrics, which are not measured yet.
+
+**III — The ecosystem.** Modules and maintainers who are not this repository. No sprint and no date. It starts only after the readiness rule. Items 9–12 stay this repository's optional track. They are not handed to outside maintainers by this section.
+
+## Readiness
+
+Before this project actively recruits contributors, all three of these exist:
+
+1. A useful core (Horizon I). The v1.0.2 install path is the minimum a new person can run.
+2. A stable documented module contract. The contract document is the spec above. Stable means the Sprint 1 loader reads it, not only that the spec is merged.
+3. A reproducible eval (item 2's harness). A plan is not a run.
+
+Writing [PRINCIPLES.md](PRINCIPLES.md), the contract, or this file is not recruiting. Issues and GitHub Discussions stay open. Asking people to build modules waits until the three lines above are true.
+
+## Success milestones
+
+**Goals, not forecasts.** Nothing in this list is a date or a promise. The sprint table is the calendar. These are how we will know the platform worked.
+
+- **Headline.** The first module built outside this repository installs, migrates, disables, and removes through the manifest, with no change to core code.
+- A new contributor follows CONTRIBUTING and the manifest contract and opens a pull request that only adds a module.
+- The zero-extra-LLM-calls baseline, and one optional module, each have a cited file on the reference hardware. A machine that was not run is **not measured yet** in that file.
+- The installer and the visualizer show resource and data-exposure text taken from the module manifest, not from a hardcoded claim.
+
 ## Release train
 
 - `main` is always releasable. A red required check blocks merge.
 - **The date is fixed and the scope moves.** Each sprint tags on its target date. An item that is not green rides the next release behind its flag (default off). The tag is not slipped to finish it. Must-be-green lists are in the date table.
-- New modules merge behind a flag that defaults off. Item 1 (the manifest) is what makes that the normal path instead of a one-off config key.
+- New modules merge behind a flag that defaults off. Item 1 (the manifest) is what makes that the normal path instead of a one-off config key. The installer and the visualizer read resource and data-exposure lines from that manifest. They do not hardcode those claims. Until the readers land, those lines are not shown.
 - A module's default flips to on only after its benchmark delta is in a file and no named category regresses. The flip is its own commit, cited in the release notes.
 - Rollback is the flag back to off, plus the previous tag. The manifest records the flag. Uninstall/reinstall of a tag is the operator path `scripts/release_gate.py` already describes. A database migration that is not a flag stays additive so the previous tag still boots.
 
@@ -57,7 +88,7 @@ These dates are a calendar on the assumptions below. They are not a measurement.
 | Sprint | Version | Start | Target | Lanes (parallel) | Must be green to tag |
 |---|---|---|---|---|---|
 | 0 | v1.0.2 patch | Mon 7 Dec 2026 | Tue 15 Dec 2026 | Six, no dependencies between them: installer; free CI; #118 and #127; docs pass; visualizer fix-or-flag; prefetch warm-up | Install and uninstall from the wheel in a clean venv. CI lint, property, and integration green. Tag matches `pyproject.toml` and `CHANGELOG.md`. Fresh AGE+pgvector database migrates from zero. Upgrade from the v1.0.1 tag and rollback to it, via `scripts/release_gate.py` in Actions. The visualizer page either loads or is behind a flag marked experimental. After a cold init, the first prefetch that should hit stored context returns it within `prefetch_timeout_s` (default 2), and a timeout is logged or marked rather than silently treated as no memory. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` match v1.0.1. |
-| 1 | v1.1.0 minor | Wed 16 Dec 2026 | Tue 22 Dec 2026 | Three, independent: manifest; harness (uses today's config fields); owner-isolation + CONTRIBUTING | CI green. Manifest installs one fixture module and rolls it back with conversations unchanged. Owner-isolation test green. Harness refuses port 5450 and 5452. |
+| 1 | v1.1.0 minor | Wed 16 Dec 2026 | Tue 22 Dec 2026 | Three, independent: manifest and the reference module; harness (uses today's config fields); owner-isolation, CONTRIBUTING, and onboarding | CI green. Manifest installs one fixture module and rolls it back with conversations unchanged. Owner-isolation test green. Harness refuses port 5450 and 5452. |
 | 2 | v1.2.0 minor | Wed 23 Dec 2026 | Mon 4 Jan 2027 | One. Depends on the manifest and on Sprint 0's page decision. | CI green. Visualizer shows which manifest modules are on, or the page stays behind the Sprint 0 experimental flag and this tag does not claim it. |
 | 3 | v1.2.1 patch | Tue 5 Jan 2027 | Mon 11 Jan 2027 | One. Depends on the harness. Answer-only on the reused eval DB. | CI green. Defaults from v1.1.0 unchanged. Baseline sweep JSON under `docs/evals/`. |
 | 4 | v1.3.0 minor | Tue 12 Jan 2027 | Mon 18 Jan 2027 | One. Depends on the manifest and the harness. | CI green. Quantity flag off unless a cited JSON shows no category regression. Two-$15 no-collapse test green. |
@@ -85,7 +116,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
 | 0 | **v1.0.2** patch, target Tue 15 Dec 2026 | Six parallel lanes: installer, free CI, #118 and #127, docs, visualizer fix-or-flag, prefetch warm-up | A plugin you can install from a wheel and roll back to v1.0.1. The visualizer page is not broken. The first prefetch after a cold start is not an empty memory. | Must-be-green list. Required checks on `main` are Ray's setting. |
-| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Three parallel lanes: manifest, harness, isolation + CONTRIBUTING | Same default memory behavior. A manifest and doctor if they are green. | Must-be-green list. |
+| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Three parallel lanes: manifest and the reference module; harness; isolation and contributor onboarding | Same default memory behavior. A manifest, a copyable reference module, and onboarding pages if they are green. | Must-be-green list. |
 | 2 | **v1.2.0** minor, target Mon 4 Jan 2027 | One lane. Depends on the manifest and the Sprint 0 page decision. | A page that shows which modules are on and the rows they wrote. | Must-be-green list. |
 | 3 | **v1.2.1** patch, target Mon 11 Jan 2027 | One lane. Depends on the harness. | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. |
 | 4 | **v1.3.0** minor, target Mon 18 Jan 2027 | One lane. Depends on the manifest and the harness. | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
@@ -107,11 +138,11 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 | 0d | Docs pass | 0 | Core | 1 spec day + 2 build days | README matches v1.0.2. | Yes |
 | 0e | Visualizer page: fix or experimental flag | 0 | Core | 1 spec day + 2 build days, parallel with the other Sprint 0 lanes | A release cannot ship a page that errors. | Yes |
 | 0f | Cold-start prefetch warm-up | 0 | Core | 1 spec day + 2 build days, parallel with the other Sprint 0 lanes | First question after launch is not an empty memory. Evidence is Ray's 1 Dec 2026 traces, not in the repo. | Yes |
-| 1 | Module manifest | 1 | Core | 1 spec day + 2 build days | Later modules stay flag-off. No benchmark delta by itself. | Yes |
+| 1 | Module manifest and the reference module | 1 | Core | 1 spec day + 2 build days | Later modules stay flag-off. The fixture is the module a contributor copies. No benchmark delta by itself. | Yes |
 | V | Full data visualizer | 2 | Core | 1 spec day + 2 build days | Shows which modules are on and the rows they wrote. Not a MEM-8 accuracy move. | Yes |
 | 2 | Eval harness + landing gate | 1 | Core | 1 spec day + 2 build days | Makes every later exit number real. Includes the `_eval\b` fix. | Yes |
 | 3 | Fixed sweeps (k, cap, tiered, hybrid) | 3 | Core | 1 spec day + 2 build days, plus answer-model spend (`unknown` $) | Tests k=12 and the ~1080-token cap. Answer-only, so the runtime fits. | Yes |
-| 4 | Owner-isolation test + CONTRIBUTING | 1 | Core | 1 spec day + 2 build days | Required before other people extend the plugin. | Yes |
+| 4 | Owner-isolation test + contributor onboarding | 1 | Core | 1 spec day + 2 build days | Required before other people extend the plugin. Onboarding pages, not a recruiting drive. | Yes |
 | 5 | Typed quantities + SQL aggregate | 4 | Core | 1 spec day + 2 build days | MEM-8 counting/sum/duration misses. 0/230 evidence turns have claims. | Yes |
 | 6 | Lexical arm + recency RRF | 5 | Core | 1 spec day + 2 build days | The 67–80% retrieval-incomplete misses, for exact tokens. Flag stays off. | Yes |
 | 7 | Question-type routing | 6 | Core | 1 spec day + 2 build days | Lookup questions skip the wide path. | Yes |
@@ -162,11 +193,13 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Goal.** Fixed slots: on write, at retrieval, on rank, in the background. Each module has a flag that defaults off, and brings its own tables, migration, tests, and benchmark delta. The installer reads and writes one manifest: modules on, versions, migrations applied, dependency checks, a doctor/drift command, and secrets named only by env var. The manifest records embedder model and version. The module interface takes batched writes. Derived tables carry source turn ids so deletes propagate.
 
-**Spec.** None yet. This section is the brief.
+The fixture module is the small reference module. It is a real deliverable in this sprint, not a later backlog item. It declares the contract fields, uses no external inference, and is the file a contributor copies. The installer reads `resources` and `data_exposure` from that file. A hardcoded claim about RAM, VRAM, or what leaves the machine is a failed review.
+
+**Spec.** Field contract: [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). Implementation spec for the loader: none yet. This section is still the brief for the code.
 
 **Depends on.** The finished LongMemEval 500 is the start gate for the track, not a code dependency.
 
-**Exit.** On a throwaway `*_eval` database: install from the manifest, enable one fixture module, migrate, turn the flag off, and show the doctor reports drift when that module's table is dropped by hand. Conversation row count is unchanged across rollback (cited from the test output). No production DSN.
+**Exit.** On a throwaway `*_eval` database: install from the manifest, enable one fixture module, migrate, turn the flag off, and show the doctor reports drift when that module's table is dropped by hand. Conversation row count is unchanged across rollback (cited from the test output). No production DSN. The same fixture is the reference module, and its manifest includes the contract fields. A test shows the installer took `resources` and `data_exposure` from that manifest. The date-table must-be-green line is unchanged. A contract field that is not green rides the next tag. The date does not move.
 
 **LOE.** 1 spec day + 2 build days (estimate). If the doctor and the batch interface do not fit, they ride to the next tag behind the flag. The date does not move.
 
@@ -178,13 +211,13 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Core. Sprint 2.** Status: Not started. This is the page. Sprint 0 only decides whether the current page is fixed or marked experimental.
 
-**Goal.** Read the manifest and show which modules are on, then the rows those modules wrote. No model call. Do not fetch `127.0.0.1` from inside Hermes if that is what Hermes blocks. Sprint 0 picks the transport. This item fills one page: module on/off, and a count of rows. Later modules add a panel when they land. A new 3D explorer is out of this item.
+**Goal.** Read the manifest and show which modules are on, then the rows those modules wrote. No model call. Do not fetch `127.0.0.1` from inside Hermes if that is what Hermes blocks. Sprint 0 picks the transport. This item fills one page: module on/off, and a count of rows. The page also shows that module's `resources` and `data_exposure` text from the manifest. It does not hardcode them. Later modules add a panel when they land. A new 3D explorer is out of this item.
 
 **Spec.** None yet. Depends on item 1. The docs-as-memory spec is a later graph, not this page.
 
 **Depends on.** Item 1, and Sprint 0's page decision.
 
-**Exit.** A fixture manifest with one module on and one off shows that split, and a row count for the module that is on. Turning the flag off drops the panel and does not delete conversations. No production DSN.
+**Exit.** A fixture manifest with one module on and one off shows that split, and a row count for the module that is on. The resource and data-exposure lines on the page match the manifest, including a value of `not measured yet`. Turning the flag off drops the panel and does not delete conversations. No production DSN.
 
 **LOE.** 1 spec day + 2 build days (estimate).
 
@@ -196,7 +229,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Core. Sprint 1.** Status: Not started.
 
-**Goal.** Answer-only re-runs on a database the real migrations already built. Before any answer-model call, refuse unless landed/landable embeddings are at least 98% (Ray's bar; see Open decisions). Record per answer: tokens, latency, and cost when the API returns it; otherwise dollars are `unknown`. The CI smoke that runs on every PR is a fixture with no hosted model (see Release engineering). A live ~30-question smoke is weekly or manual, not every push.
+**Goal.** Answer-only re-runs on a database the real migrations already built. Before any answer-model call, refuse unless landed/landable embeddings are at least 98% (Ray's bar; see Open decisions). Record per answer: tokens, latency, and cost when the API returns it; otherwise dollars are `unknown`. Also record the accessibility and efficiency metrics in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md). Modest-hardware performance is a release metric starting with that plan. A metric the run did not collect is `not measured yet`, not a guessed number. The first configuration is the zero-extra-LLM-calls baseline. Later arms enable one optional module at a time. The CI smoke that runs on every PR is a fixture with no hosted model (see Release engineering). A live ~30-question smoke is weekly or manual, not every push.
 
 **Spec.** [Retrieval widening and answer-only ablation](docs/superpowers/specs/2026-12-03-retrieval-widening-ablation-design.md).
 
@@ -207,6 +240,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 - The harness accepts `hermes_memory_eval_longmemeval_500` and refuses `hermes_memory`, port 5450, and port 5452. Today `scripts/eval_memory.py` uses `_eval\b`, which rejects that name because `_` is a word character (checked 2026-12-03; the spec has the table).
 - A fixture with 97 embeddings out of 100 exits before the answer stub. 98 of 100 calls the stub.
 - No `--reuse-dsn`. No raw turn text in the JSON.
+- The JSON has a key for each accessibility metric. A key the run did not collect is the string `not measured yet`. Reference hardware is Ray's Quadro T1000 4 GB, a CPU-only machine, and an 8–16 GB RAM machine. Name the machine. Do not invent the other two models.
 
 **LOE.** 1 spec day + 2 build days (estimate).
 
@@ -236,7 +270,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Core. Sprint 1.** Status: Not started. Split out of the old scale bundle so it lands in v1.1.0. The 10M-turn test stays in item 12. The installer and the free CI jobs are Sprint 0, not here.
 
-**Goal.** A test that owner B's delete does not remove owner A's rows. `CONTRIBUTING.md` states the module flag, the `*_eval` rule, tests first, the next V number, and that Ray merges.
+**Goal.** A test that owner B's delete does not remove owner A's rows. `CONTRIBUTING.md` states the module flag, the `*_eval` rule, tests first, the next V number, and that Ray merges. Contributor onboarding is part of this item, moved here from the backlog: the page points at [PRINCIPLES.md](PRINCIPLES.md), the [manifest contract](docs/superpowers/specs/2026-12-04-module-manifest-contract.md), and the [accessibility plan](docs/evals/accessibility-and-efficiency.md), and it tells a new person how to add a module without editing the core. The readiness rule still gates actively recruiting. This item writes the onboarding. It does not recruit.
 
 **Spec.** None beyond this section and the rules at the top of this file.
 
@@ -459,7 +493,7 @@ Unordered. Optional. LOE is an estimate. An agent does not start one unless Ray 
 | `legacy/scripts/graph_extractor.py` dollar-quoting | S, 0.5–1 agent-day | Legacy script builds `$$` Cypher and escapes quotes itself. Not the live provider path. Same class of bug as #118. | Maybe |
 | Stop inlining strings in `age_props` | S–M, 1–2 agent-days | `age_cypher.py` interpolates via `age_str`, which does escape `'` and `$`. The work is parameters, not "there is no escaping." | Maybe |
 | MERGE of an undeclared label creates the vlabel | S, 0.5–1 agent-day | `docs/age-quirks.md` says pre-declare. Ray reports MERGE creates the label. Reproduce on `*_eval` before editing the doc. | Maybe |
-| Contributor on-ramp | M, 2–3 agent-days | Compute-aware vision, one-command benchmark, issues cut from this file. After Sprint 1's harness and CONTRIBUTING exist. Use `good-first-issue` and `help-wanted` once Ray creates the labels. | Yes, after Sprint 1 |
+| Contributor onboarding and one reference module | Moved into Sprint 1. The reference module is item 1's fixture. Onboarding is item 4. No new lane, so the Tue 22 Dec 2026 date stays. Work that does not fit rides the next tag. Active recruiting still waits on the readiness rule. Use `good first issue` and `help wanted` (the labels that exist) once Ray wants them on cuts. | A person can copy a module and follow a page. | Yes, in Sprint 1 |
 | A second public roadmap | — | This file is the public roadmap. Do not write another. | No |
 
 **Backup-hygiene notes.**
@@ -485,3 +519,4 @@ Ray decides these. Agents do not.
 - Dollar cost of a sweep arm or a live 30-question smoke: `unknown`.
 - Whether GitHub required checks are enabled: `unknown` (not in the repo).
 - LOE ranges: estimates, 2026-12-03. Not velocity data.
+- Accessibility and efficiency metrics (LLM calls per 100 turns, cost per correct answer, peak RAM, peak VRAM, CPU-only, offline, retrieval latency, ingestion throughput, bytes off the machine, per-module accuracy gain): not measured yet. See [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md).
