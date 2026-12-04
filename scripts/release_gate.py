@@ -127,7 +127,8 @@ def subprocess_runner(argv: list[str], *, cwd: Path, env: dict[str, str]):
 def _stage_source(repo: Path, destination: Path) -> None:
     # Do not copy .env, arbitrary operator files, Git internals or linked paths.
     # ui, legacy, and desktop-plugins are read by the unit suite
-    # (explorer version, graph_extractor, Graph page).
+    # (explorer version, graph_extractor, Graph page). .gitignore is read
+    # by the LongMemEval artifact-exception check.
     allowed = {
         "src", "tests", "scripts", "sql", "docs", ".github", "skills", "docker",
         "ui", "legacy", "desktop-plugins",
@@ -135,6 +136,7 @@ def _stage_source(repo: Path, destination: Path) -> None:
     allowed |= {
         "pyproject.toml", "setup.py", "hermes_build_info.py", "README.md",
         "RELEASE_CRITERIA.md", "CONTRIBUTING.md", "LICENSE", ".env.example",
+        ".gitignore",
     }
     ignored = shutil.ignore_patterns(
         "__pycache__", "*.egg-info", ".env", ".env.local", ".venv", "node_modules",

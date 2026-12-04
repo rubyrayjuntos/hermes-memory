@@ -114,6 +114,7 @@ def test_stage_source_keeps_files_the_unit_suite_reads(tmp_path):
     (repo / "scripts").mkdir()
     (repo / "scripts" / "branch_cleanup.py").write_text("# cleanup\n")
     (repo / ".env").write_text("DO_NOT_COPY=secret\n")
+    (repo / ".gitignore").write_text("docs/evals/longmemeval/500_run/artifacts/**\n")
     dest = tmp_path / "dest"
     gate._stage_source(repo, dest)
     assert (dest / "ui" / "graph-explorer" / "package.json").is_file()
@@ -127,6 +128,8 @@ def test_stage_source_keeps_files_the_unit_suite_reads(tmp_path):
     assert not (dest / "desktop-plugins" / "graph-explorer" / "node_modules").exists()
     assert not (dest / "desktop-plugins" / "graph-explorer" / ".env").exists()
     assert not (dest / ".env").exists()
+    assert (dest / ".gitignore").is_file()
+    assert "artifacts/**" in (dest / ".gitignore").read_text()
 
 
 def test_static_stops_at_failed_command_and_suppresses_sensitive_output(tmp_path):
