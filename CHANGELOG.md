@@ -6,6 +6,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Graph Explorer inside Hermes is experimental and off by default.** The
+  sidebar page (`desktop-plugins/graph-explorer/`) loads a notice and does not
+  embed `http://127.0.0.1:7890/api/librarian/explorer`. Hermes blocks that
+  address on the `@url` accessor (`Blocked: URL targets a private or internal
+  network address`). This change does not relax that guard. Opt in with
+  `localStorage.setItem('hermes.graphExplorerExperimental', '1')`. The browser
+  inspector is unchanged.
+
 ### Fixed
 - **Cold-start prefetch.** The first prefetch after `initialize` no longer spends `prefetch_timeout_s` (still 2s) on a cold ONNX embedder load or a first database touch. Init starts the embedder load alongside database setup, then warms one pool connection and one vector probe before returning. A timed-out prefetch is logged and counted (`prefetch_timeouts`, `last_prefetch_outcome="timeout"`) instead of looking like an empty recall. Warm-up timings are logged as `embed_s`, `db_s`, and `blocked_s`.
 

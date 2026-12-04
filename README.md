@@ -188,7 +188,12 @@ Seed two or three distinct facts in conversation (e.g., your projects, active to
 - **Noun fountain** (mention topology):
   [http://127.0.0.1:7890/api/librarian/pane](http://127.0.0.1:7890/api/librarian/pane)
 
-Pin **Graph** in Hermes Desktop via `desktop-plugins/graph-explorer/` (copy into `~/.hermes/desktop-plugins/`).
+The in-Hermes Graph page is experimental and off by default. Copy
+`desktop-plugins/graph-explorer/` into `~/.hermes/desktop-plugins/` to pin
+**Graph**; that page loads a notice and does not embed the inspector. Hermes
+blocks `127.0.0.1` on the `@url` accessor, and the plugin does not bypass
+that guard. Open the inspector links above in a browser. Do not attach them
+with `@url`.
 
 *(Memory recall works completely autonomously with the visual pane closed).*
 
