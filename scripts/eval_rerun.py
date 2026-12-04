@@ -26,8 +26,12 @@ COMMITTED_KINDS = frozenset({
     "retrieval_traces",
     "ingest_checkpoint",
     "resource_log",
+    "ingest_profile",
 })
-_CHECKPOINT_META = ("order", "owner", "n_turns", "fed", "seconds", "owner_landed_count")
+_CHECKPOINT_META = ("order", "owner", "n_turns", "fed", "seconds", "owner_landed_count",
+                    "extraction_parked_jobs")
+_CHECKPOINT_RUN_KEYS = ("synchronous_commit", "shards", "shard")
+_EMBED_CACHE_KEYS = ("cache_sha256", "cache_count", "device", "precision", "hits", "misses")
 _PROC_STATUS = Path("/proc/self/status")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -246,7 +250,14 @@ def publish_checkpoint(ckpt: dict) -> dict:
     done = {}
     for qid, meta in (ckpt.get("done") or {}).items():
         done[qid] = {key: meta[key] for key in _CHECKPOINT_META if key in meta}
-    return {"done": done, "owner_map": dict(ckpt.get("owner_map") or {})}
+    out = {"done": done, "owner_map": dict(ckpt.get("owner_map") or {})}
+    for key in _CHECKPOINT_RUN_KEYS:
+        if key in ckpt:
+            out[key] = ckpt[key]
+    cache = ckpt.get("embed_cache")
+    if isinstance(cache, dict):
+        out["embed_cache"] = {k: cache[k] for k in _EMBED_CACHE_KEYS if k in cache}
+    return out
 
 
 def shadow_row(*, summary: str, content_hash: str, turn_id: int) -> dict:

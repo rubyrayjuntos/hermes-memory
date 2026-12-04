@@ -10,7 +10,6 @@ harness will call prefetch() -- if there's a leak, this is where it would
 show up.
 """
 import json
-import sys
 
 import lme_paths
 

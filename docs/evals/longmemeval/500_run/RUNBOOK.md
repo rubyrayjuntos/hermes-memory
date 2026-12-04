@@ -1,7 +1,11 @@
 # LongMemEval-S 500 re-run on v1.0.2
 
 Ray runs these commands on his machine. This file does not run them.
-The ingest is about 20 hours. Do not point any command at `hermes_memory`,
+The old one-process ingest was about 20 hours (derived: 241,342 landable
+turns × 301.6 ms/turn from README.md). The fast path below (embed cache,
+`synchronous_commit = off` on the eval database, parallel shards) is
+**not measured yet**: run the 8-question profiling recipe in §P first.
+Do not point any command at `hermes_memory`,
 `hermes_memory_installed`, port 5450, or port 5452. The previous eval
 database `hermes_memory_eval_longmemeval_500` stays where it is. This run
 uses a new database, `hermes_memory_eval_lme500_v102`, on a throwaway
@@ -56,7 +60,183 @@ docker exec hermes-eval-lme500-v102 pg_dump -U hermes -Fc hermes_memory_eval_lme
 The dump is only `hermes_memory_eval_lme500_v102`. Do not dump
 `hermes_memory_installed`.
 
-## 4. Ingest on the Quadro T1000 (~20 h)
+## Embeddings run on the CPU today
+
+The provider's in-process embedder is `fastembed` with its default ONNX
+CPU provider (`src/hermes_memory/embed.py`, `TextEmbedding(model_name=...)`).
+The wheel does not install a GPU build. Unless `HYBRID_AGE_EMBED_URL` points
+at a GPU server, the T1000 does no ingest work, so the "Quadro T1000" and
+"CPU-only on T1000 host" ingest arms currently measure the same thing.
+Label results that way. Peak VRAM during ingest is expected to be empty or
+`not measured yet`.
+
+## P. 8-question profiling run (~20 min, estimate)
+
+Do this before the full ingest. It needs the eval container from §2. It
+uses three new throwaway databases on that container and touches nothing
+else. The questions are in `profile_8_questions.json` (ids only).
+
+- Arm A: today's write path, one process, the first 2 questions.
+- Arm B: the same 2 questions with the embed cache and
+  `synchronous_commit = off`.
+- Arm C: arm B settings, 4 shards in parallel, all 8 questions.
+
+From the repository root:
+
+```bash
+export LME_DATASET_PATH="/path/to/LongMemEval/data/longmemeval_s_cleaned.json"
+export LME_MACHINE="Ray's Quadro T1000 4 GB"
+for arm in a b c; do
+  docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+    -c "CREATE DATABASE hermes_memory_eval_lmeprof_${arm} OWNER hermes;"
+  python scripts/migrate.py --dsn "postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lmeprof_${arm}"
+done
+docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+  -c "ALTER DATABASE hermes_memory_eval_lmeprof_b SET synchronous_commit = off;"
+docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+  -c "ALTER DATABASE hermes_memory_eval_lmeprof_c SET synchronous_commit = off;"
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH" \
+  --only docs/evals/longmemeval/500_run/profile_8_questions.json
+```
+
+Then the three arms, from `docs/evals/longmemeval/500_run`:
+
+```bash
+cd docs/evals/longmemeval/500_run
+PROF="postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lmeprof"
+
+time HYBRID_AGE_DSN="${PROF}_a" LME_ARTIFACT_DIR="$PWD/artifacts/prof-a" \
+  python scripts/lme_full_ingest.py --only profile_8_questions.json --limit 2 \
+  --profile --profile-arm A
+
+time HYBRID_AGE_DSN="${PROF}_b" LME_ARTIFACT_DIR="$PWD/artifacts/prof-b" \
+  python scripts/lme_full_ingest.py --only profile_8_questions.json --limit 2 \
+  --embed-cache artifacts/embed_cache --profile --profile-arm B
+
+time (
+  for i in 0 1 2 3; do
+    HYBRID_AGE_DSN="${PROF}_c" LME_ARTIFACT_DIR="$PWD/artifacts/prof-c" \
+      python scripts/lme_full_ingest.py --only profile_8_questions.json \
+      --shards 4 --shard-index "$i" --embed-cache artifacts/embed_cache \
+      --profile --profile-arm C > "artifacts/prof-c-shard$i.log" 2>&1 &
+  done
+  wait
+)
+
+python - <<'EOF'
+import glob, json
+for f in sorted(glob.glob("artifacts/prof-*/committed/ingest_profile_*.json")):
+    r = json.load(open(f))
+    print(f.split("/")[-1], r["landed_turns"], "turns", r["ms_per_landed_turn"], "ms/turn",
+          "sync_commit", r["synchronous_commit"], "cache", r["embed_cache"])
+EOF
+```
+
+Send back the three `time` lines, the summary printout and the
+`artifacts/prof-*/committed/ingest_profile_*.json` files (ids, counts
+and timings only). Arm C's throughput is its 8 questions' landed turns
+divided by its `time` wall clock. Each profile also has per-stage
+timers: embed, insert, reception and claims, graph, nouns, mentions,
+outbox, extraction. Stages overlap with the extraction loop, so they
+can add up to more than the wall time. To commit a profile, copy it into
+`artifacts/committed/`. The profiling databases can be dropped afterwards
+with `DROP DATABASE hermes_memory_eval_lmeprof_a;` (and `_b`, `_c`) on
+the same container.
+
+## 4. Ingest on the Quadro T1000 (fast path)
+
+### 4a. Build the embed cache once
+
+This embeds each unique turn text once (186,603 unique texts out of
+241,342 landable turns, computed from the pinned dataset) with the same
+model and prefix the provider uses. It stores `sha256 -> float32 vector`
+under the gitignored `artifacts/embed_cache/` and keeps no text. The
+build resumes if stopped, and if the §P cache is already there it only
+adds what is missing. Wall time on the CPU is **not measured yet** on
+this machine. About 70-80 ms per text was measured on an 8-vCPU dev box
+(roughly 4 h, an estimate for this host).
+
+```bash
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH"
+```
+
+Optional, and labelled as such: `--device cuda` builds the same fp32
+vectors with the ONNX CUDA execution provider. It needs `fastembed-gpu`
+(onnxruntime-gpu) in a separate venv, and it refuses to run rather than
+falling back to the CPU. The manifest records `device: cuda` and
+`precision: fp32`. Reduced precision is not offered. A cache built any
+other way must be labelled as a different arm.
+
+```bash
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH" --device cuda
+```
+
+During ingest, cache misses (noun labels, fact texts) go to the live
+embedder and are counted. The checkpoint records the cache sha256, hits
+and misses.
+
+### 4b. Eval database settings
+
+`synchronous_commit = off` only changes durability on a crash: the
+database can lose the last few commits, but nothing becomes inconsistent.
+The resumable checkpoint covers a crash. Set it on the eval database
+only, never on any other database:
+
+```bash
+docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+  -c "ALTER DATABASE hermes_memory_eval_lme500_v102 SET synchronous_commit = off;"
+```
+
+The setting the run saw is recorded in the checkpoint as
+`synchronous_commit`.
+
+### 4c. Run K shards in parallel, then merge
+
+Owners are per question, so the shards never write the same rows. Pick K
+from arm C of §P (4 is the starting point on this host). Each shard keeps
+its own checkpoint and resource log and resumes on its own.
+
+```bash
+cd docs/evals/longmemeval/500_run
+K=4
+for i in $(seq 0 $((K - 1))); do
+  python scripts/lme_full_ingest.py --shards "$K" --shard-index "$i" \
+    --embed-cache artifacts/embed_cache > "artifacts/ingest-shard$i.log" 2>&1 &
+done
+wait
+python scripts/lme_full_ingest.py --merge-shards "$K"
+```
+
+`--merge-shards` refuses a question done in two shards or shards that
+used different caches. It writes the canonical checkpoint that
+`lme_generate*.py` read. If a shard stops early, re-run the same command
+for that shard index.
+
+### 4d. Extraction drain gate
+
+A question is marked done only after its `conversations` rows have
+landed **and** the extraction drain gate passes: that owner has no
+pending, leased or retryable `extract_rules`/`extract_model` jobs, and
+no grounded current claim without `fact_vec`. Before this gate, the
+hybrid arm could start before `claims.fact_vec` existed, because only
+the extraction worker writes it. The gate fails closed after
+`LME_EXTRACTION_MAX_WAIT_S` (default 1800 s): it deletes the owner's
+rows and does not mark the question done. Jobs parked after 5 attempts
+are recorded per question as `extraction_parked_jobs`.
+
+### 4e. Dump once
+
+After the merge, dump the eval database once. Every Sprint 3 sweep
+restores from this file instead of ingesting again:
+
+```bash
+docker exec hermes-eval-lme500-v102 pg_dump -U hermes -Fc hermes_memory_eval_lme500_v102 \
+  > "$HOME/hermes-memory-backups/hermes_memory_eval_lme500_v102-after-ingest.dump"
+```
+
+### 4f. Old one-process path (~20 h, derived)
+
+Still supported. It runs without the cache, shards or settings above:
 
 ```bash
 export LME_DATASET_PATH="/path/to/LongMemEval/data/longmemeval_s_cleaned.json"
@@ -70,13 +250,6 @@ when it is present, otherwise the string `not measured yet`). It refuses a
 DSN whose database is not an `_eval` segment or whose port is 5450 or 5452.
 The baseline it applies is `retrieval_mode=vector`, `extract_mode=rules_only`,
 extract URL and model unset, optional modules off, `min_similarity` 0.58.
-
-After ingest, dump the eval database again:
-
-```bash
-docker exec hermes-eval-lme500-v102 pg_dump -U hermes -Fc hermes_memory_eval_lme500_v102 \
-  > "$HOME/hermes-memory-backups/hermes_memory_eval_lme500_v102-after-ingest.dump"
-```
 
 ## 5. Answer and judge
 
@@ -118,8 +291,10 @@ CUDA_VISIBLE_DEVICES= python scripts/lme_judge.py --condition tiered_on --cpu-on
 ```
 
 A separate CPU-only ingest uses its own artifact directory so the T1000
-checkpoint is not treated as already done. It is another long ingest.
-Skip it unless that throughput number is the one being collected:
+checkpoint is not treated as already done. Embedding already runs on the
+CPU (see "Embeddings run on the CPU today"), so today this arm repeats
+the T1000 ingest. Skip it unless that throughput number is the one being
+collected:
 
 ```bash
 export LME_ARTIFACT_DIR="$PWD/artifacts-cpu"

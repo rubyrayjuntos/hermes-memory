@@ -12,11 +12,9 @@ from __future__ import annotations
 import json
 import os
 import time
-from pathlib import Path
-
-import requests
 
 import lme_paths
+import requests
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 LEDGER_DIR = lme_paths.LEDGER_DIR

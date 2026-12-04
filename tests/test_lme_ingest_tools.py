@@ -1,0 +1,211 @@
+"""Sharding, per-stage profiling and the extraction drain gate for the LME ingest."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+from scripts.lme_ingest_tools import (
+    CLAIMS_MISSING_VEC_SQL,
+    EXTRACTION_BACKLOG_SQL,
+    ExtractionDrainTimeout,
+    StageProfiler,
+    install_ingest_profiler,
+    merge_checkpoints,
+    select_shard,
+    shard_checkpoint_path,
+    wait_for_extraction_drain,
+)
+
+
+def _dataset(n=500):
+    return [{"question_id": f"q{i:03d}"} for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("k", [1, 2, 3, 4, 5, 6, 7])
+def test_shards_cover_every_question_exactly_once(k):
+    data = _dataset()
+    seen: list[str] = []
+    for i in range(k):
+        rows = select_shard(data, k, i)
+        assert all(1 <= order <= 500 for order, _ in rows)
+        seen.extend(q["question_id"] for _, q in rows)
+    assert sorted(seen) == sorted(q["question_id"] for q in data)
+    assert len(seen) == len(set(seen))
+
+
+def test_shard_keeps_dataset_order_numbers_for_owner_names():
+    rows = select_shard(_dataset(10), 3, 1)
+    assert [order for order, _ in rows] == [2, 5, 8]
+    assert [q["question_id"] for _, q in rows] == ["q002", "q005", "q008"]
+
+
+@pytest.mark.parametrize("k,i", [(0, 0), (3, 3), (3, -1)])
+def test_bad_shard_arguments_are_refused(k, i):
+    with pytest.raises(ValueError):
+        select_shard(_dataset(5), k, i)
+
+
+def test_shard_checkpoints_are_separate_files(tmp_path):
+    base = tmp_path / "lme_full_ingest_checkpoint.json"
+    assert shard_checkpoint_path(base, 1, 0) == base
+    paths = {shard_checkpoint_path(base, 4, i) for i in range(4)}
+    assert len(paths) == 4
+    assert shard_checkpoint_path(base, 4, 2).name == "lme_full_ingest_checkpoint.shard2of4.json"
+
+
+def test_merge_checkpoints_unions_and_refuses_overlap():
+    a = {"done": {"q1": {"order": 1}}, "owner_map": {"q1": "o1"},
+         "embed_cache": {"cache_sha256": "ab" * 32, "hits": 3, "misses": 1}}
+    b = {"done": {"q2": {"order": 2}}, "owner_map": {"q2": "o2", "q9": "o9"},
+         "embed_cache": {"cache_sha256": "ab" * 32, "hits": 5, "misses": 2}}
+    merged = merge_checkpoints([a, b])
+    assert set(merged["done"]) == {"q1", "q2"}
+    assert merged["owner_map"]["q9"] == "o9"
+    assert merged["embed_cache"]["hits"] == 8 and merged["embed_cache"]["misses"] == 3
+    with pytest.raises(ValueError, match="q1"):
+        merge_checkpoints([a, {"done": {"q1": {"order": 1}}, "owner_map": {}}])
+    with pytest.raises(ValueError, match="cache"):
+        merge_checkpoints([a, dict(b, embed_cache={"cache_sha256": "cd" * 32})])
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_profiler_times_async_stages_without_double_counting_nested_embeds():
+    clock = _Clock()
+    prof = StageProfiler(clock=clock)
+
+    class Emb:
+        async def embed_texts(self, texts, as_query=False):
+            clock.t += 0.5
+            return [[0.0]] * len(texts)
+
+        async def embed_text(self, text, as_query=False):
+            return (await self.embed_texts([text]))[0]
+
+    emb = Emb()
+    prof.wrap_async(emb, "embed_text", "embed_single", group="embed")
+    prof.wrap_async(emb, "embed_texts", "embed_batch", group="embed")
+    asyncio.run(emb.embed_text("a"))
+    asyncio.run(emb.embed_texts(["a", "b"]))
+    report = prof.report(landed_turns=2)
+    assert report["stages"]["embed_single"]["calls"] == 1
+    assert report["stages"]["embed_single"]["seconds"] == pytest.approx(0.5)
+    assert report["stages"]["embed_batch"]["calls"] == 1
+    assert report["stages"]["embed_batch"]["ms_per_landed_turn"] == pytest.approx(250.0)
+
+
+def test_profiler_records_questions_and_holds_no_text():
+    clock = _Clock()
+    prof = StageProfiler(clock=clock)
+    prof.question("q1", landable=4, seconds=2.0)
+    report = prof.report(landed_turns=4)
+    assert report["questions"] == [{"question_id": "q1", "landable": 4, "seconds": 2.0,
+                                    "ms_per_turn": 500.0}]
+    assert "overlap" in report["note"]
+    json.dumps(report)
+
+
+def test_install_ingest_profiler_wraps_the_write_path_stages(monkeypatch):
+    calls = []
+
+    class Store:
+        async def insert_turn(self, *a, **k):
+            calls.append("insert")
+            return (1, True)
+
+        async def outbox_add(self, *a, **k):
+            return (1, 0)
+
+    class Emb:
+        async def embed_texts(self, texts, as_query=False):
+            return [None] * len(texts)
+
+        async def embed_text(self, text, as_query=False):
+            return None
+
+    class Prov:
+        def __init__(self):
+            self.store = Store()
+            self.embedder = Emb()
+
+        async def _link_turn_flower(self, *a, **k):
+            return None
+
+    import hermes_memory.extraction_worker as ew
+
+    async def fake_once(*a, **k):
+        return 1
+
+    monkeypatch.setattr(ew, "run_extraction_once", fake_once)
+    prov = Prov()
+    prof = StageProfiler()
+    install_ingest_profiler(prov, prof)
+    asyncio.run(prov.store.insert_turn())
+    asyncio.run(prov._link_turn_flower())
+    asyncio.run(ew.run_extraction_once())
+    stages = prof.report(landed_turns=1)["stages"]
+    assert stages["insert_turn"]["calls"] == 1
+    assert stages["graph_flower"]["calls"] == 1
+    assert stages["extraction_iteration"]["calls"] == 1
+    assert calls == ["insert"]
+    # Installing twice does not stack wrappers.
+    install_ingest_profiler(prov, prof)
+    asyncio.run(prov.store.insert_turn())
+    assert prof.report(landed_turns=1)["stages"]["insert_turn"]["calls"] == 2
+
+
+def test_extraction_gate_waits_for_jobs_and_fact_vectors():
+    seq = iter([
+        {"pending_jobs": 3, "parked_jobs": 0, "claims_missing_vec": 2},
+        {"pending_jobs": 0, "parked_jobs": 0, "claims_missing_vec": 1},
+        {"pending_jobs": 0, "parked_jobs": 0, "claims_missing_vec": 0},
+    ])
+
+    async def counts():
+        return next(seq)
+
+    async def no_sleep(_):
+        return None
+
+    out = asyncio.run(wait_for_extraction_drain(counts, max_wait_s=60, poll_s=0.1,
+                                                sleep=no_sleep, clock=iter(range(100)).__next__))
+    assert out == {"pending_jobs": 0, "parked_jobs": 0, "claims_missing_vec": 0}
+
+
+def test_extraction_gate_fails_closed_on_timeout():
+    async def counts():
+        return {"pending_jobs": 0, "parked_jobs": 2, "claims_missing_vec": 4}
+
+    async def no_sleep(_):
+        return None
+
+    ticks = iter([0, 10, 20, 30, 40, 50, 61, 70])
+    with pytest.raises(ExtractionDrainTimeout) as info:
+        asyncio.run(wait_for_extraction_drain(counts, max_wait_s=60, poll_s=1,
+                                              sleep=no_sleep, clock=ticks.__next__))
+    assert info.value.counts["parked_jobs"] == 2
+    assert "claims_missing_vec=4" in str(info.value)
+
+
+def test_gate_sql_scopes_by_owner_and_excludes_capture_jobs():
+    assert "owner = $1" in EXTRACTION_BACKLOG_SQL
+    assert "'extract_rules'" in EXTRACTION_BACKLOG_SQL
+    assert "'capture'" not in EXTRACTION_BACKLOG_SQL
+    assert "fact_vec IS NULL" in CLAIMS_MISSING_VEC_SQL
+    assert "owner = $1" in CLAIMS_MISSING_VEC_SQL
+
+
+def test_profile_question_list_is_committed_ids_only():
+    repo = Path(__file__).resolve().parents[1]
+    data = json.loads((repo / "docs/evals/longmemeval/500_run/profile_8_questions.json").read_text())
+    assert len(data["question_ids"]) == 8
+    assert len(set(data["question_ids"])) == 8
+    assert set(data) <= {"selection", "question_ids", "question_types", "source"}

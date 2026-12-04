@@ -210,6 +210,7 @@ def test_committed_set_rejects_raw_haystack_and_writes_the_allowed_kinds(tmp_pat
         "retrieval_traces",
         "ingest_checkpoint",
         "resource_log",
+        "ingest_profile",
     }
 
 
@@ -230,6 +231,18 @@ def test_checkpoint_metadata_rejects_turn_text():
         }
     )
     assert clean["done"]["q1"]["n_turns"] == 4
+    with_cache = publish_checkpoint({
+        "done": {"q1": {"order": 1, "extraction_parked_jobs": 0, "note": "dropped"}},
+        "owner_map": {},
+        "embed_cache": {"cache_sha256": "ab" * 32, "hits": 9, "misses": 1,
+                        "cache_count": 10, "device": "cpu", "precision": "fp32"},
+        "synchronous_commit": "off",
+        "shards": 4,
+    })
+    assert with_cache["done"]["q1"] == {"order": 1, "extraction_parked_jobs": 0}
+    assert with_cache["embed_cache"]["cache_sha256"] == "ab" * 32
+    assert with_cache["synchronous_commit"] == "off"
+    assert with_cache["shards"] == 4
     with pytest.raises(ValueError, match="raw"):
         publish_checkpoint({"done": {"q1": {"content": "raw haystack turn"}}})
 
@@ -324,3 +337,26 @@ def test_runbook_commands_target_the_eval_database_only():
     assert "127.0.0.1:5450" not in book
     assert "127.0.0.1:5452" not in book
     assert "hermes_memory_installed" in book
+
+
+def test_runbook_documents_the_fast_ingest_path_and_profiling_recipe():
+    import re
+
+    book = (RUN / "RUNBOOK.md").read_text()
+    assert "scripts/lme_embed_cache.py" in book
+    assert "--embed-cache" in book
+    assert "--shards" in book and "--shard-index" in book and "--merge-shards" in book
+    assert "synchronous_commit = off" in book
+    for line in book.splitlines():
+        if "ALTER DATABASE" in line:
+            name = line.split("ALTER DATABASE", 1)[1].split()[0]
+            assert re.search(r"(^|_)eval($|_)", name), line
+    assert "extraction drain gate" in book.lower()
+    assert "profile_8_questions.json" in book
+    for arm in ("--profile-arm A", "--profile-arm B", "--profile-arm C"):
+        assert arm in book
+    assert "fastembed" in book and "CPU" in book
+    assert "--device cuda" in book and "fp32" in book
+    assert book.count("pg_dump") >= 2
+    for port in ("5450", "5452"):
+        assert f":{port}/" not in book and f"127.0.0.1:{port}" not in book

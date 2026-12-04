@@ -1,0 +1,24 @@
+{
+  "selection": "From lme_fullcontext_50_subset.json in its listed order: the first question of each of the 6 types, plus the next multi-session and temporal-reasoning question (8 total), sorted by dataset order. Question ids and types only.",
+  "source": "lme_fullcontext_50_subset.json (seed 20261128)",
+  "question_ids": [
+    "3d86fd0a",
+    "1da05512",
+    "3fdac837",
+    "2311e44b_abs",
+    "f0853d11",
+    "b29f3365",
+    "0e4e4c46",
+    "28bcfaac"
+  ],
+  "question_types": {
+    "3d86fd0a": "single-session-user",
+    "1da05512": "single-session-preference",
+    "3fdac837": "multi-session",
+    "2311e44b_abs": "multi-session",
+    "f0853d11": "temporal-reasoning",
+    "b29f3365": "temporal-reasoning",
+    "0e4e4c46": "knowledge-update",
+    "28bcfaac": "single-session-assistant"
+  }
+}
