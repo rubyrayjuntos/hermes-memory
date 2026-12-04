@@ -6,23 +6,27 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
+Patch on top of 1.0.1. Defaults for `retrieval_mode`, `extract_mode`, and `tiered_injection` are unchanged. No finished LongMemEval-S 500 score is in this release.
+
 ### Added
-- `hermes-memory-install` is the single front door. After the installed database is up, it installs the package into `~/.hermes/hermes-memory/venv` using the wheel's declared dependencies (no apt package for `fastembed`, and no `--break-system-packages`) and wires the setup skill through `skills.external_dirs`. A second run does not duplicate that entry. `hermes-memory-uninstall --force` still deletes the database volume; `--force --keep-db` keeps it, and both remove the venv and skill wiring. `hermes-librarian-install` and `hermes-librarian-uninstall` are aliases of those two commands.
+- **#130 — public roadmap and gap-area specs.** `ROADMAP.md` is the release train. Design notes cover typed quantities, an answer-only retrieval ablation, lexical and temporal retrieval, docs-as-memory, a competitor comparison, and Phase 2 small models. LOE figures are estimates. MEM-8 numbers stay Ray's in-progress pass, not a finished score.
+- **#131 — free release CI.** Jobs `wheel (clean venv)`, `schema (fresh AGE)` (migrations from zero, upgrade from tag `v1.0.1`, and rollback), and `release gate (static)` run on pull requests, pushes to `main`, and `v*` tags. The `release` job attaches `dist/*.whl` from the clean-venv job. It does not publish to a package index.
+- **#137 — LongMemEval-S harness.** `docs/evals/longmemeval/500_run/` runs 500 questions in four conditions on an `*_eval` database. Ingest stamps each turn with the benchmark haystack date via `sync_turn(captured_at=)`. The snapshot committed with that PR is in progress (`no_memory` 500/500, `full_context` stopped at its spend cap at 35/50, tiered conditions partial). Those partial figures live in that directory's README and are not a finished 500 score.
+- **#138 — `hermes-memory-install` is the single front door.** After the installed database is up, it installs the package into `~/.hermes/hermes-memory/venv` using the wheel's declared dependencies (no apt package for `fastembed`, and no `--break-system-packages`) and wires the setup skill through `skills.external_dirs`. A second run does not duplicate that entry. `hermes-memory-uninstall --force` still deletes the database volume; `--force --keep-db` keeps it, and both remove the venv and skill wiring. `hermes-librarian-install` and `hermes-librarian-uninstall` are aliases of those two commands.
+- **#139 — weekly branch cleanup.** `.github/workflows/branch-cleanup.yml` reports merged remote branches. Deletion runs only on a manual dispatch that asks for it, or when `BRANCH_CLEANUP_DELETE` is true. `wip/*`, `release/*`, `gh-pages`, protected branches, open pull requests, `main`, and tags are not removed.
+- **#140 — principles, module manifest contract, and accessibility metrics.** `PRINCIPLES.md` states seven principles. `docs/superpowers/specs/2026-12-04-module-manifest-contract.md` is the field list; the loader does not read it yet. `docs/evals/accessibility-and-efficiency.md` names the metrics a later run must record. Every metric on that page is not measured yet. The roadmap gains three horizons and a readiness rule, and pulls the reference module and contributor onboarding into Sprint 1. Dates do not move.
 
 ### Changed
-- README is the v1.0.1 front door: the quickstart pins the `v1.0.1` tag, the feature list separates default / opt-in / experimental, and answering is described as vector retrieval with the graph off the prompt path. Roadmap and contributing are linked from the top. The tiered-injection tables moved to `docs/evals/README.md` with the same figures and the same JSON sources. `CONTRIBUTING.md` points at `ROADMAP.md` and at the existing `good first issue` / `help wanted` labels.
-- Uninstall commands are separate alternatives, with an explicit warning that `--force` without `--keep-db` deletes the database volume. The release note matches `.github/workflows/ci.yml` after #131: the `release` job attaches `dist/*.whl` and does not publish to a package index.
-- **Graph Explorer inside Hermes is experimental and off by default.** The
-  sidebar page (`desktop-plugins/graph-explorer/`) loads a notice and does not
-  embed `http://127.0.0.1:7890/api/librarian/explorer`. Hermes blocks that
-  address on the `@url` accessor (`Blocked: URL targets a private or internal
-  network address`). This change does not relax that guard. Opt in with
-  `localStorage.setItem('hermes.graphExplorerExperimental', '1')`. The browser
-  inspector is unchanged. `GRAPH_EXPLORER_EXPERIMENTAL` stays false.
+- **#132 — release wording.** `RELEASE_CRITERIA.md` no longer says `v1.0.0` closed the MVP bar or that the tree is still Alpha `0.9.0`. `OC-MVP-3` and `OC-MVP-4` stay Open. The README names the CI `release` job rather than a CD workflow. Upgrade help, the librarian skills, and `ui/graph-explorer` follow `pyproject.toml`.
+- **#136 — docs pass.** The README quickstart, the default / opt-in / experimental feature list, and the description of answering as vector retrieval with the graph off the prompt path. Roadmap and contributing are linked from the top. Tiered-injection tables moved to `docs/evals/README.md` with the same figures and the same JSON sources. `CONTRIBUTING.md` points at `ROADMAP.md` and at the existing `good first issue` / `help wanted` labels.
+- Uninstall commands are separate alternatives, with an explicit warning that `--force` without `--keep-db` deletes the database volume.
+- **#135 — Graph Explorer inside Hermes is experimental and off by default.** The sidebar page (`desktop-plugins/graph-explorer/`) loads a notice and does not embed `http://127.0.0.1:7890/api/librarian/explorer`. Hermes blocks that address on the `@url` accessor (`Blocked: URL targets a private or internal network address`). This change does not relax that guard. Opt in with `localStorage.setItem('hermes.graphExplorerExperimental', '1')`. The browser inspector is unchanged. `GRAPH_EXPLORER_EXPERIMENTAL` stays false.
 
 ### Fixed
-- **#118 — graph text containing `$` is bound as an agtype map** instead of dollar-quoted interpolation. The issue is closed.
-- **Cold-start prefetch.** The first prefetch after `initialize` no longer spends `prefetch_timeout_s` (still 2s) on a cold ONNX embedder load or a first database touch. Init starts the embedder load alongside database setup, then warms one pool connection and one vector probe before returning. A timed-out prefetch is logged and counted (`prefetch_timeouts`, `last_prefetch_outcome="timeout"`) instead of looking like an empty recall. Warm-up timings are logged as `embed_s`, `db_s`, and `blocked_s`.
+- **#133 / #118 — graph text containing `$` is bound as an agtype map** instead of dollar-quoted interpolation. The issue is closed.
+- **#134 — cold-start prefetch.** The first prefetch after `initialize` no longer spends `prefetch_timeout_s` (still 2s) on a cold ONNX embedder load or a first database touch. Init starts the embedder load alongside database setup, then warms one pool connection and one vector probe before returning. A timed-out prefetch is logged and counted (`prefetch_timeouts`, `last_prefetch_outcome="timeout"`) instead of looking like an empty recall. Warm-up timings are logged as `embed_s`, `db_s`, and `blocked_s`. The 2.0–3.3 s and 0.13–0.49 s cold-start figures stay Ray's 1 Dec 2026 traces. They are not a file in this repo.
 
 ## [1.0.1] - 2026-11-28
 
