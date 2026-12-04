@@ -9,8 +9,11 @@ status lives only in the files below — not on the wiki, not in archived sprint
 |---------|---------|
 | To install and seed a few facts | [README Quick start](../README.md#Quick-Start) |
 | The public plan (sprints, flags, what is off) | [ROADMAP.md](../ROADMAP.md) |
+| The seven principles | [PRINCIPLES.md](../PRINCIPLES.md) |
 | How to contribute | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| What a module declares | [module manifest contract](superpowers/specs/2026-12-04-module-manifest-contract.md) |
 | Tiered-injection measurements | [evals/README.md](evals/README.md) |
+| Accessibility and efficiency (plan; not measured yet) | [evals/accessibility-and-efficiency.md](evals/accessibility-and-efficiency.md) |
 | To know what the machine *is* | [HERMES_MEMORY_SPEC.md](specs/HERMES_MEMORY_SPEC.md) §2–4 (NOW). Do not quote §6 as current `main`. |
 | To know if a release row is Open or Met | [RELEASE_CRITERIA.md](../RELEASE_CRITERIA.md) **only** |
 | To know what evidence “done” needs | [DEFINITION_OF_DONE.md](../DEFINITION_OF_DONE.md) (pane = level 6 + artifact) |

@@ -5,6 +5,11 @@ Every figure below is copied from the JSON file named in its section, or from a
 string inside that JSON. A finished LongMemEval-S score on all 500 questions is
 not in this repository.
 
+Accessibility and efficiency (calls, cost, RAM, VRAM, CPU-only, offline,
+latency, throughput, bytes off the machine, per-module gain) are specified in
+[accessibility-and-efficiency.md](accessibility-and-efficiency.md). Those
+metrics are not measured yet. This page does not preview them.
+
 There were three rounds of live-model evals before tiered injection became the
 default. The first round was null, and it's included here because it shaped the
 next two. Every round used `anthropic/claude-sonnet-5` at temperature 0 with a
