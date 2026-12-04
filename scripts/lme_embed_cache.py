@@ -17,7 +17,8 @@ Usage (repo root)::
 
     python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH"
     python scripts/lme_embed_cache.py --dataset ... --only docs/evals/longmemeval/500_run/profile_8_questions.json
-    python scripts/lme_embed_cache.py --dataset ... --device cuda   # labelled option, fp32
+    python scripts/lme_embed_cache.py --dataset ... --device cuda   # one GPU process, fp32
+    python scripts/lme_embed_cache.py --dataset ... --check          # coverage preflight
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List, Optional, Sequence
+from typing import Any, Iterable, Iterator, List, MutableMapping, Optional, Sequence
 
 import numpy as np
 
@@ -36,7 +37,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from hermes_memory.embed import Embedder, resolve_local_model_id  # noqa: E402
+from hermes_memory.embed import (  # noqa: E402
+    Embedder,
+    get_shared_embedder,
+    is_local_embed_url,
+    resolve_local_model_id,
+)
 from hermes_memory.turn_filter import _is_noise  # noqa: E402
 
 CACHE_FORMAT = 1
@@ -111,6 +117,9 @@ class EmbedCache:
             raise ValueError("embed cache shape does not match manifest")
         return cls(keys, vectors, manifest)
 
+    def has(self, key: bytes) -> bool:
+        return key in self._index
+
     def get(self, key: bytes) -> Optional[List[float]]:
         row = self._index.get(key)
         if row is None:
@@ -126,6 +135,8 @@ class CacheFirstEmbedder:
         self._cache = cache
         self.hits = 0
         self.misses = 0
+        self.live_failed = 0  # live embeds that returned None (e.g. a CUDA OOM)
+        self.live_device = "not measured yet"
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
@@ -159,6 +170,8 @@ class CacheFirstEmbedder:
             fresh = await self._inner.embed_texts([texts[i] for i in miss_idx], as_query=as_query)
             for i, vec in zip(miss_idx, fresh):
                 out[i] = vec
+                if vec is None:
+                    self.live_failed += 1
         return out
 
     def stats(self) -> dict:
@@ -169,6 +182,9 @@ class CacheFirstEmbedder:
             "precision": self._cache.manifest.get("precision"),
             "hits": self.hits,
             "misses": self.misses,
+            "live_failed": self.live_failed,
+            "live_embed_device": self.live_device,
+            "live_providers": active_providers(self._inner) or "not measured yet",
         }
 
 
@@ -187,8 +203,110 @@ def install_cache_embedder(provider: Any, cache: EmbedCache) -> CacheFirstEmbedd
     if int(getattr(current, "dim", cache.dim)) != cache.dim:
         raise SystemExit("refusing embed cache: dimension mismatch")
     wrapped = CacheFirstEmbedder(current, cache)
+    providers = active_providers(current)
+    if providers is not None:
+        wrapped.live_device = "cpu" if not any("CUDA" in p for p in providers) else "cuda"
     provider.embedder = wrapped
     return wrapped
+
+
+LIVE_EMBED_DEVICES = ("cpu", "auto")
+CPU_PROVIDERS = ["CPUExecutionProvider"]
+
+
+def resolve_live_embed_device(requested: Optional[str], shards: int) -> str:
+    """Device for cache-miss embeds. Sharded runs are CPU-only, always.
+
+    Misses are noun labels and claim texts produced during ingest. With K shard
+    processes on one small GPU, each loading its own CUDA model, ORT runs out of
+    memory, embeds return None and claims keep a NULL fact_vec.
+    """
+    if requested not in (None, "cpu", "auto"):
+        raise SystemExit(f"refusing: live embed device must be CPU or auto, got {requested!r} "
+                         "(CUDA is only for building the cache)")
+    if shards > 1:
+        if requested not in (None, "cpu"):
+            raise SystemExit("refusing: a sharded ingest must use CPU live embeds "
+                             "(--live-embed-device cpu); build the cache on the GPU instead")
+        return "cpu"
+    return requested or "auto"
+
+
+def apply_live_embed_env(device: str, environ: MutableMapping[str, str]) -> None:
+    """Hide every GPU from this process. Must run before any model is built."""
+    if device == "cpu":
+        environ["CUDA_VISIBLE_DEVICES"] = ""
+
+
+def active_providers(embedder: Any) -> Optional[List[str]]:
+    """ONNX execution providers of a loaded in-process model, or None if not loaded."""
+    fe = getattr(embedder, "_fe", None)
+    session = getattr(getattr(fe, "model", None), "model", None)
+    getter = getattr(session, "get_providers", None)
+    if not callable(getter):
+        return None
+    try:
+        return [str(p) for p in getter()]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def assert_no_cuda(embedder: Any) -> None:
+    providers = active_providers(embedder)
+    if providers and any("CUDA" in p or "Tensorrt" in p for p in providers):
+        raise SystemExit(f"refusing: live embedder initialised a GPU provider: {providers}")
+
+
+def force_cpu_embedder(embedder: Any) -> None:
+    """Load the in-process model with only the CPU provider (no CUDA init).
+
+    fastembed-gpu defaults to ``cuda=Device.AUTO``, i.e. CUDA whenever onnxruntime-gpu
+    is installed, so the default Embedder path would load a GPU model.
+    """
+    if not getattr(embedder, "_local", False):
+        raise SystemExit("refusing: CPU-forced live embeds need the in-process embedder")
+    with embedder._load_lock:
+        providers = active_providers(embedder)
+        if providers is not None and not any("CUDA" in p or "Tensorrt" in p for p in providers):
+            return
+        from fastembed import TextEmbedding
+
+        embedder._fe = TextEmbedding(
+            model_name=resolve_local_model_id(embedder.model), providers=list(CPU_PROVIDERS)
+        )
+
+
+def prepare_live_embedder(url: Optional[str], model: str, dim: int, *, device: str) -> Any:
+    """Seed the process-wide shared embedder before provider.initialize() reuses it."""
+    if device == "cpu" and not is_local_embed_url(url):
+        raise SystemExit("refusing: CPU-forced live embeds need the in-process embedder")
+    embedder = get_shared_embedder(url, model, dim)
+    if device == "cpu":
+        force_cpu_embedder(embedder)
+        assert_no_cuda(embedder)
+    return embedder
+
+
+def cache_coverage(texts: Iterable[str], cache: "EmbedCache", embedder: Any) -> dict:
+    """How many unique turn texts have a cached vector (claims/labels are never cached)."""
+    seen: set = set()
+    covered = 0
+    for text in texts:
+        if not text or not text.strip():
+            continue
+        key = cache_key(cache.model_id, embedder._nomic_prefix(text, as_query=False))
+        if key in seen:
+            continue
+        seen.add(key)
+        if cache.has(key):
+            covered += 1
+    total = len(seen)
+    return {
+        "unique_texts": total,
+        "covered": covered,
+        "missing": total - covered,
+        "pct": round(100.0 * covered / total, 1) if total else 100.0,
+    }
 
 
 def _write_part(parts_dir: Path, n: int, keys: List[bytes], vecs: List[List[float]]) -> None:
@@ -322,6 +440,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--device", choices=("cpu", "cuda"), default="cpu",
                     help="cuda is a labelled option (fp32 CUDA EP); cpu matches production")
     ap.add_argument("--model", default="nomic-embed-text")
+    ap.add_argument("--check", action="store_true",
+                    help="preflight only: report turn-text coverage of an existing cache "
+                         "(exit 1 below 100%%); embeds nothing")
     args = ap.parse_args(argv)
 
     out = Path(args.out).resolve()
@@ -335,6 +456,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ids = set(json.loads(Path(args.only).read_text())["question_ids"])
         selection = f"question_ids from {Path(args.only).name} ({len(ids)})"
     texts = list(iter_landable_texts(dataset, ids))
+    if args.check:
+        cache = EmbedCache.load(out)
+        cov = cache_coverage(texts, cache, Embedder(url="", model=args.model))
+        print(json.dumps({**cov, "cache_sha256": cache.sha256, "device": cache.manifest.get("device")}))
+        if cov["missing"]:
+            print(f"WARNING: {cov['missing']} unique turn texts ({100 - cov['pct']:.1f}%) are not "
+                  "cached; their embeds run live on the CPU in a sharded run. Rebuild the cache.")
+            return 1
+        return 0
     embedder = _cuda_embedder(args.model) if args.device == "cuda" else Embedder(url="", model=args.model)
     t0 = time.monotonic()
 

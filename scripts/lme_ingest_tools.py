@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import re
 import threading
 import time
 from pathlib import Path
@@ -66,7 +67,7 @@ def merge_checkpoints(ckpts: Sequence[dict]) -> dict:
     done: Dict[str, Any] = {}
     owner_map: Dict[str, str] = {}
     cache_sha: Optional[str] = None
-    hits = misses = 0
+    hits = misses = live_failed = 0
     any_cache = False
     for ck in ckpts:
         for qid, meta in (ck.get("done") or {}).items():
@@ -86,9 +87,11 @@ def merge_checkpoints(ckpts: Sequence[dict]) -> dict:
             cache_sha = sha
             hits += int(ec.get("hits") or 0)
             misses += int(ec.get("misses") or 0)
+            live_failed += int(ec.get("live_failed") or 0)
     merged: Dict[str, Any] = {"done": done, "owner_map": owner_map}
     if any_cache:
-        merged["embed_cache"] = {"cache_sha256": cache_sha, "hits": hits, "misses": misses}
+        merged["embed_cache"] = {"cache_sha256": cache_sha, "hits": hits, "misses": misses,
+                               "live_failed": live_failed}
     return merged
 
 
@@ -97,6 +100,9 @@ def merge_checkpoints(ckpts: Sequence[dict]) -> dict:
 _ACTIVE_GROUPS: contextvars.ContextVar[frozenset] = contextvars.ContextVar(
     "lme_profile_groups", default=frozenset()
 )
+
+
+_REASON_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
 class StageProfiler:
@@ -111,6 +117,7 @@ class StageProfiler:
         self._lock = threading.Lock()
         self._stages: Dict[str, List[float]] = {}
         self._questions: List[dict] = []
+        self._failed: List[dict] = []
 
     def record(self, stage: str, seconds: float) -> None:
         with self._lock:
@@ -144,13 +151,28 @@ class StageProfiler:
         wrapper._lme_profiled = True  # type: ignore[attr-defined]
         setattr(obj, attr, wrapper)
 
-    def question(self, question_id: str, *, landable: int, seconds: float) -> None:
+    def question(self, question_id: str, *, landable: int, seconds: float, **extra: Any) -> None:
         with self._lock:
             self._questions.append({
                 "question_id": question_id,
                 "landable": int(landable),
                 "seconds": round(float(seconds), 3),
                 "ms_per_turn": round(seconds / max(landable, 1) * 1000.0, 1),
+                **extra,
+            })
+
+    def question_failed(self, question_id: str, *, reason: str, landable: int, seconds: float,
+                        **extra: Any) -> None:
+        """A fail-closed question. ``reason`` is a short code, never free text."""
+        if not _REASON_RE.fullmatch(reason or ""):
+            raise ValueError("reason must be a short snake_case code")
+        with self._lock:
+            self._failed.append({
+                "question_id": question_id,
+                "reason": reason,
+                "landable": int(landable),
+                "seconds": round(float(seconds), 3),
+                **extra,
             })
 
     def report(self, *, landed_turns: int) -> dict:
@@ -164,6 +186,7 @@ class StageProfiler:
                 for name, (calls, secs) in sorted(self._stages.items())
             }
             questions = list(self._questions)
+            failed = list(self._failed)
         wall = sum(q["seconds"] for q in questions)
         return {
             "landed_turns": int(landed_turns),
@@ -171,6 +194,8 @@ class StageProfiler:
             "ms_per_landed_turn": round(wall / max(landed_turns, 1) * 1000.0, 1),
             "stages": stages,
             "questions": questions,
+            "failed_count": len(failed),
+            "failed_questions": failed,
             "note": self.NOTE,
         }
 
@@ -215,10 +240,13 @@ def install_ingest_profiler(provider: Any, profiler: StageProfiler) -> None:
 
 
 class ExtractionDrainTimeout(RuntimeError):
-    def __init__(self, counts: dict):
+    """Fail-closed extraction gate. ``reason`` is ``extraction_timeout`` or ``extraction_stuck``."""
+
+    def __init__(self, counts: dict, reason: str = "extraction_timeout"):
         self.counts = dict(counts)
+        self.reason = reason
         detail = " ".join(f"{k}={v}" for k, v in sorted(self.counts.items()))
-        super().__init__(f"extraction drain timeout: {detail}")
+        super().__init__(f"extraction drain timeout: reason={reason} {detail}")
 
 
 async def extraction_backlog(conn: Any, owner: str) -> dict:
@@ -236,21 +264,39 @@ async def wait_for_extraction_drain(
     *,
     max_wait_s: float = 1800.0,
     poll_s: float = 1.0,
+    stuck_after_s: Optional[float] = 60.0,
     sleep: Optional[Callable[[float], Awaitable[Any]]] = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict:
-    """Return the counts once nothing is pending and every fact has a vector."""
+    """Return the counts once nothing is pending and every fact has a vector.
+
+    Fail closed in two ways. ``extraction_timeout``: still not drained at
+    ``max_wait_s``. ``extraction_stuck``: no live job remains and the counts have not
+    changed for ``stuck_after_s``, so nothing can still write the missing vectors
+    (a job whose live embed returned None is marked done with its claim unembedded).
+    """
     import asyncio
 
     nap = sleep or asyncio.sleep
     t0 = clock()
     last: dict = {}
+    unchanged_since: Optional[float] = None
+    prev: Optional[dict] = None
     while True:
         last = await counts()
         if last["pending_jobs"] == 0 and last["claims_missing_vec"] == 0:
             return last
-        if clock() - t0 >= max_wait_s:
-            raise ExtractionDrainTimeout(last)
+        now = clock()
+        if last["pending_jobs"] == 0 and last == prev:
+            if unchanged_since is None:
+                unchanged_since = now
+            if stuck_after_s is not None and now - unchanged_since >= stuck_after_s:
+                raise ExtractionDrainTimeout(last, "extraction_stuck")
+        else:
+            unchanged_since = now if last["pending_jobs"] == 0 else None
+        prev = dict(last)
+        if now - t0 >= max_wait_s:
+            raise ExtractionDrainTimeout(last, "extraction_timeout")
         await nap(poll_s)
 
 

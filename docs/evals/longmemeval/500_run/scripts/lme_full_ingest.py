@@ -27,7 +27,30 @@ if "--cpu-only" in sys.argv:
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     os.environ["LME_MACHINE"] = "CPU-only on T1000 host"
 
-import lme_paths
+
+def _argv_value(flag: str) -> str | None:
+    for i, arg in enumerate(sys.argv):
+        if arg == flag and i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+        if arg.startswith(flag + "="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def _preparse_shards() -> int:
+    try:
+        return max(1, int(_argv_value("--shards") or 1))
+    except ValueError:
+        return 1
+
+
+# Shard processes never initialise CUDA: live (cache-miss) embeds are CPU-only.
+# The mode is decided here, before any model library loads, and re-checked in
+# build_provider() with an explicit CPU-provider session.
+if _preparse_shards() > 1 or _argv_value("--live-embed-device") == "cpu":
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+
+import lme_paths  # noqa: E402
 
 lme_paths.ensure_import_paths()
 if str(lme_paths.REPO_ROOT) not in sys.path:
@@ -40,7 +63,16 @@ from scripts.eval_rerun import (  # noqa: E402
     wrap_phase,
     write_committed,
 )
-from scripts.lme_embed_cache import EmbedCache, install_cache_embedder  # noqa: E402
+from scripts.lme_embed_cache import (  # noqa: E402
+    EmbedCache,
+    apply_live_embed_env,
+    assert_no_cuda,
+    cache_coverage,
+    install_cache_embedder,
+    iter_landable_texts,
+    prepare_live_embedder,
+    resolve_live_embed_device,
+)
 from scripts.lme_ingest_tools import (  # noqa: E402
     ExtractionDrainTimeout,
     QueueNotIdle,
@@ -56,6 +88,7 @@ from scripts.lme_ingest_tools import (  # noqa: E402
 )
 
 from hermes_memory.config import load_config  # noqa: E402
+from hermes_memory.embed import Embedder  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
 from hermes_memory.turn_filter import _is_noise  # noqa: E402
 
@@ -214,6 +247,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="merge K shard checkpoints into the canonical checkpoint and exit")
     ap.add_argument("--embed-cache", default=None,
                     help="directory built by scripts/lme_embed_cache.py (cache-first embedder)")
+    ap.add_argument("--live-embed-device", choices=("cpu", "auto"), default=None,
+                    help="device for cache-miss embeds (noun labels, claim texts). Default: cpu "
+                         "when --shards > 1 (required), auto otherwise")
+    ap.add_argument("--require-full-cache", action="store_true",
+                    help="abort if any of this shard's turn texts is missing from the cache "
+                         "(default: warn)")
     ap.add_argument("--profile", action="store_true", help="per-stage timers -> committed JSON")
     ap.add_argument("--profile-arm", default="run", help="label for the profile file (A, B, C...)")
     ap.add_argument("--only", default=None, help="JSON file with question_ids to ingest")
@@ -224,6 +263,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", args.profile_arm):
         ap.error("--profile-arm must be 1-32 letters, digits, '-' or '_'")
     return args
+
+
+def effective_live_device(args: argparse.Namespace) -> str:
+    return resolve_live_embed_device(args.live_embed_device, args.shards)
+
+
+def validate_args(args: argparse.Namespace) -> None:
+    """Run-time rules that parse_args leaves alone."""
+    effective_live_device(args)
+    if args.shards > 1 and not args.embed_cache:
+        raise SystemExit(
+            "refusing: a sharded ingest needs --embed-cache (build it once on the GPU with "
+            "scripts/lme_embed_cache.py --device cuda); without it every shard embeds every "
+            "turn on its own CPU"
+        )
+
+
+def build_provider(cfg, args: argparse.Namespace) -> HybridAgeMemoryProvider:
+    """Create the provider after the live embedder is pinned to its device."""
+    device = effective_live_device(args)
+    apply_live_embed_env(device, os.environ)
+    prepare_live_embedder(cfg.embed_url, cfg.embed_model, cfg.embed_dim, device=device)
+    return HybridAgeMemoryProvider(config=cfg)
 
 
 def checkpoint_path(args: argparse.Namespace) -> Path:
@@ -362,6 +424,7 @@ def feed_question(
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    validate_args(args)
     if args.merge_shards:
         merge_shard_checkpoints(args.merge_shards)
         return
@@ -393,6 +456,34 @@ def merge_shard_checkpoints(shards: int) -> None:
     print(f"merged {shards} shards: {len(merged['done'])} questions done -> {CHECKPOINT_PATH}")
 
 
+def _fail_code(exc: BaseException) -> str:
+    if isinstance(exc, ExtractionDrainTimeout):
+        return exc.reason
+    if isinstance(exc, DrainTimeout):
+        return "drain_timeout"
+    if isinstance(exc, QueueNotIdle):
+        return "queue_not_idle"
+    return "ingest_error"
+
+
+def write_profile(args, profiler, *, landed_total, sync_commit, cache_embedder, live_device,
+                  coverage) -> Path:
+    report = profiler.report(landed_turns=landed_total)
+    report.update({
+        "arm": args.profile_arm,
+        "machine": os.environ.get("LME_MACHINE") or "not measured yet",
+        "shards": args.shards,
+        "shard_index": args.shard_index,
+        "synchronous_commit": sync_commit,
+        "live_embed_device": live_device,
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", "unset"),
+        "cache_coverage": coverage if coverage is not None else "not measured yet",
+        "embed_cache": cache_embedder.stats() if cache_embedder else "off",
+    })
+    return write_committed(lme_paths.ARTIFACT_DIR, "ingest_profile", report,
+                           namespace=f"{args.profile_arm}{_shard_suffix(args)}")
+
+
 def _ingest(args: argparse.Namespace) -> None:
     dataset = load_dataset()
     ck_path = checkpoint_path(args)
@@ -403,15 +494,31 @@ def _ingest(args: argparse.Namespace) -> None:
     cfg = load_config()
     validate_harness_dsn(cfg.dsn)
     apply_baseline(cfg)
-    provider = HybridAgeMemoryProvider(config=cfg)
+    provider = build_provider(cfg, args)
     provider.config.queue_maxsize = 4096
     # initialize() re-resolves _agent_identity each call -- same shared
     # embedder/pool, fresh owner per question for isolation.
 
     cache = EmbedCache.load(args.embed_cache) if args.embed_cache else None
     cache_embedder = None
-    profiler = StageProfiler() if args.profile else None
+    profiler = StageProfiler()  # question records are always kept; stage timers need --profile
     selected = pick_questions(dataset, args)
+    live_device = effective_live_device(args)
+    coverage = None
+    if cache is not None:
+        coverage = cache_coverage(
+            iter_landable_texts(dataset, {q["question_id"] for _, q in selected}),
+            cache, Embedder(url="", model=cfg.embed_model, dim=cfg.embed_dim))
+        print(f"cache preflight: {coverage['covered']}/{coverage['unique_texts']} unique turn "
+              f"texts cached ({coverage['pct']}%); claim texts and noun labels are never cached "
+              f"and embed live on the {live_device.upper()}", flush=True)
+        if coverage["missing"]:
+            msg = (f"{coverage['missing']} turn texts are not in the embed cache; they will "
+                   f"embed live on the {live_device.upper()}. Rebuild the cache first "
+                   f"(scripts/lme_embed_cache.py --device cuda).")
+            if args.require_full_cache:
+                raise SystemExit("refusing: " + msg)
+            print("WARNING: " + msg, flush=True)
     if done:
         # Read-only check of already-checkpointed owners before resuming.
         provider.initialize(session_id="lme500:reconcile", agent_identity="lme500_reconcile")
@@ -438,7 +545,9 @@ def _ingest(args: argparse.Namespace) -> None:
         provider.initialize(session_id=f"{owner}:ingest", agent_identity=owner)
         if cache is not None and cache_embedder is None:
             cache_embedder = install_cache_embedder(provider, cache)
-        if profiler is not None:
+            cache_embedder.live_device = live_device
+            assert_no_cuda(cache_embedder.inner) if live_device == "cpu" else None
+        if args.profile:
             install_ingest_profiler(provider, profiler)
         if sync_commit == "not measured yet":
             sync_commit = read_synchronous_commit(provider)
@@ -448,42 +557,68 @@ def _ingest(args: argparse.Namespace) -> None:
 
         expected = count_landable_turns(q["haystack_sessions"])
         t0 = time.monotonic()
+        diag: dict = {"drain_wait_s": None, "queue_wait_s": None, "extraction_wait_s": None,
+                      "claims_missing_vec": None, "pending_jobs": None, "parked_jobs": None}
+        failed_before = cache_embedder.live_failed if cache_embedder is not None else None
+        extraction: dict = {}
+        landed = 0
+        fed = 0
+        fail_reason = None
         try:
             fed = feed_question(provider, q, owner)
+            t = time.monotonic()
             wait_for_drain(provider, owner, expected)
+            diag["drain_wait_s"] = round(time.monotonic() - t, 3)
+            t = time.monotonic()
             wait_for_write_queue(provider)
-            extraction = wait_for_extraction(provider, owner)
+            diag["queue_wait_s"] = round(time.monotonic() - t, 3)
+            t = time.monotonic()
+            try:
+                extraction = wait_for_extraction(provider, owner)
+            finally:
+                diag["extraction_wait_s"] = round(time.monotonic() - t, 3)
             landed = owner_conversation_count(provider, owner)
         except (DrainTimeout, QueueNotIdle, ExtractionDrainTimeout) as exc:
-            print(f"DRAIN TIMEOUT: {qid} owner={owner}: {exc} -- NOT marking done (fail closed)",
-                  flush=True)
-            try:
-                delete_owner_rows(provider, owner)
-            except Exception as cleanup_exc:  # noqa: BLE001
-                print(f"cleanup after timeout failed: {cleanup_exc}", flush=True)
-            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
-            continue
+            fail_reason = _fail_code(exc)
+            if isinstance(exc, ExtractionDrainTimeout):
+                extraction = exc.counts
+            print(f"DRAIN FAILED ({fail_reason}): {qid} owner={owner}: {exc} -- NOT marking "
+                  f"done (fail closed)", flush=True)
         except Exception as exc:  # noqa: BLE001
-            print(f"INGEST ERROR {qid}: {exc} -- NOT marking done", flush=True)
-            try:
-                delete_owner_rows(provider, owner)
-            except Exception:
-                pass
-            save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
-            continue
-
+            fail_reason = "ingest_error"
+            print(f"INGEST ERROR {qid}: {type(exc).__name__} -- NOT marking done", flush=True)
+        for key in ("claims_missing_vec", "pending_jobs", "parked_jobs"):
+            if extraction.get(key) is not None:
+                diag[key] = extraction[key]
+        diag["live_embed_failed"] = (
+            cache_embedder.live_failed - failed_before if cache_embedder is not None
+            else "not measured yet"
+        )
         elapsed = time.monotonic() - t0
-        if expected > 0 and landed < max(1, int(expected * 0.5)):
+
+        if fail_reason is None and expected > 0 and landed < max(1, int(expected * 0.5)):
+            fail_reason = "verification_failed"
             print(
                 f"VERIFICATION FAILED: {qid} owner={owner} landed only "
                 f"{landed}/{expected} (fed={fed}) -- NOT marking done",
                 flush=True,
             )
+
+        if fail_reason is not None:
+            profiler.question_failed(qid, reason=fail_reason, landable=expected,
+                                     seconds=elapsed, **diag)
+            failed = ckpt.setdefault("failed", {})
+            failed[qid] = {"reason": fail_reason, "claims_missing_vec": diag["claims_missing_vec"],
+                           "live_embed_failed": diag["live_embed_failed"]}
             try:
                 delete_owner_rows(provider, owner)
-            except Exception:
-                pass
+            except Exception as cleanup_exc:  # noqa: BLE001
+                print(f"cleanup after failure failed: {type(cleanup_exc).__name__}", flush=True)
             save_checkpoint({**ckpt, "done": done, "owner_map": owner_map}, ck_path)
+            if args.profile:
+                write_profile(args, profiler, landed_total=landed_total, sync_commit=sync_commit,
+                              cache_embedder=cache_embedder, live_device=live_device,
+                              coverage=coverage)
             continue
 
         done[qid] = {
@@ -495,16 +630,16 @@ def _ingest(args: argparse.Namespace) -> None:
             "owner_landed_count": landed,
             "extraction_parked_jobs": extraction["parked_jobs"],
         }
+        ckpt.get("failed", {}).pop(qid, None)
         landed_total += landed
-        if profiler is not None:
-            profiler.question(qid, landable=expected, seconds=elapsed)
+        profiler.question(qid, landable=expected, seconds=elapsed, **diag)
         ckpt["done"] = done
         ckpt["owner_map"] = owner_map
         ckpt["synchronous_commit"] = sync_commit
         if args.shards > 1:
             ckpt["shard"] = {"shards": args.shards, "index": args.shard_index}
         if cache_embedder is not None:
-            ckpt["embed_cache"] = cache_embedder.stats()
+            ckpt["embed_cache"] = {**cache_embedder.stats(), "coverage": coverage}
         save_checkpoint(ckpt, ck_path)
         print(
             f"[{len(done):3d}/{len(selected)}] {qid}: {expected:4d} landable turns, "
@@ -518,20 +653,15 @@ def _ingest(args: argparse.Namespace) -> None:
     published = publish_checkpoint(load_checkpoint(ck_path))
     write_committed(lme_paths.ARTIFACT_DIR, "ingest_checkpoint", published,
                     namespace=_shard_suffix(args).lstrip("_") or None)
-    if profiler is not None:
-        report = profiler.report(landed_turns=landed_total)
-        report.update({
-            "arm": args.profile_arm,
-            "machine": os.environ.get("LME_MACHINE") or "not measured yet",
-            "shards": args.shards,
-            "shard_index": args.shard_index,
-            "synchronous_commit": sync_commit,
-            "embed_cache": cache_embedder.stats() if cache_embedder else "off",
-        })
-        dest = write_committed(lme_paths.ARTIFACT_DIR, "ingest_profile", report,
-                               namespace=f"{args.profile_arm}{_shard_suffix(args)}")
+    if args.profile:
+        dest = write_profile(args, profiler, landed_total=landed_total, sync_commit=sync_commit,
+                             cache_embedder=cache_embedder, live_device=live_device,
+                             coverage=coverage)
         print(f"profile written: {dest}", flush=True)
-    print(f"INGEST COMPLETE: {len(done)}/{len(selected)} selected questions landed.")
+    n_failed = len([q for _, q in selected if q["question_id"] not in done])
+    print(f"INGEST COMPLETE: {len(selected) - n_failed}/{len(selected)} selected questions "
+          f"landed" + (f"; {n_failed} failed closed (see profile failed_questions): re-run this "
+                       f"shard to retry them" if n_failed else "."))
 
 
 if __name__ == "__main__":

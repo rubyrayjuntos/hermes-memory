@@ -30,8 +30,9 @@ COMMITTED_KINDS = frozenset({
 })
 _CHECKPOINT_META = ("order", "owner", "n_turns", "fed", "seconds", "owner_landed_count",
                     "extraction_parked_jobs")
-_CHECKPOINT_RUN_KEYS = ("synchronous_commit", "shards", "shard")
-_EMBED_CACHE_KEYS = ("cache_sha256", "cache_count", "device", "precision", "hits", "misses")
+_CHECKPOINT_RUN_KEYS = ("synchronous_commit", "shards", "shard", "failed")
+_EMBED_CACHE_KEYS = ("cache_sha256", "cache_count", "device", "precision", "hits", "misses",
+                     "live_failed", "live_embed_device", "live_providers", "coverage")
 _PROC_STATUS = Path("/proc/self/status")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 

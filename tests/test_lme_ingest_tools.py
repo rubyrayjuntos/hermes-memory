@@ -254,3 +254,81 @@ def test_reconcile_drops_checkpointed_questions_whose_rows_were_lost():
                "o4": {"pending_jobs": 1, "claims_missing_vec": 0}}
     stale = reconcile_done(done, landed, backlog)
     assert stale == ["q2", "q3", "q4"]
+
+
+def test_profiler_records_drain_fields_for_done_and_failed_questions():
+    prof = StageProfiler(clock=_Clock())
+    prof.question("q1", landable=4, seconds=2.0, drain_wait_s=1.5, queue_wait_s=0.1,
+                  extraction_wait_s=0.4, claims_missing_vec=0, pending_jobs=0, parked_jobs=0,
+                  live_embed_failed=0)
+    prof.question_failed("q2", reason="extraction_stuck", landable=5, seconds=61.0,
+                         drain_wait_s=2.0, extraction_wait_s=59.0, claims_missing_vec=7,
+                         pending_jobs=0, parked_jobs=0, live_embed_failed=3)
+    report = prof.report(landed_turns=4)
+    assert report["questions"][0]["drain_wait_s"] == 1.5
+    assert report["questions"][0]["claims_missing_vec"] == 0
+    (failed,) = report["failed_questions"]
+    assert failed == {"question_id": "q2", "reason": "extraction_stuck", "landable": 5,
+                      "seconds": 61.0, "drain_wait_s": 2.0, "extraction_wait_s": 59.0,
+                      "claims_missing_vec": 7, "pending_jobs": 0, "parked_jobs": 0,
+                      "live_embed_failed": 3}
+    assert report["failed_count"] == 1
+    json.dumps(report)
+
+
+def test_failed_question_reason_is_a_short_code_never_free_text():
+    prof = StageProfiler(clock=_Clock())
+    with pytest.raises(ValueError, match="reason"):
+        prof.question_failed("q", reason="the user said something private", landable=1, seconds=1)
+
+
+def test_extraction_gate_fails_early_when_jobs_are_done_but_vectors_are_missing():
+    async def counts():
+        return {"pending_jobs": 0, "parked_jobs": 0, "claims_missing_vec": 4}
+
+    async def no_sleep(_):
+        return None
+
+    ticks = iter(range(0, 1000, 10))
+    with pytest.raises(ExtractionDrainTimeout) as info:
+        asyncio.run(wait_for_extraction_drain(counts, max_wait_s=1800, poll_s=1, stuck_after_s=60,
+                                              sleep=no_sleep, clock=ticks.__next__))
+    assert info.value.reason == "extraction_stuck"
+    assert info.value.counts["claims_missing_vec"] == 4
+    assert "reason=extraction_stuck" in str(info.value)
+
+
+def test_extraction_gate_does_not_call_it_stuck_while_jobs_are_still_live():
+    seq = iter([{"pending_jobs": 2, "parked_jobs": 0, "claims_missing_vec": 1}] * 30
+               + [{"pending_jobs": 0, "parked_jobs": 0, "claims_missing_vec": 0}])
+
+    async def counts():
+        return next(seq)
+
+    async def no_sleep(_):
+        return None
+
+    out = asyncio.run(wait_for_extraction_drain(counts, max_wait_s=1800, poll_s=1, stuck_after_s=60,
+                                                sleep=no_sleep, clock=iter(range(0, 10000, 10)).__next__))
+    assert out["claims_missing_vec"] == 0
+
+
+def test_extraction_gate_timeout_reason_is_distinct_from_stuck():
+    async def counts():
+        return {"pending_jobs": 3, "parked_jobs": 0, "claims_missing_vec": 1}
+
+    async def no_sleep(_):
+        return None
+
+    with pytest.raises(ExtractionDrainTimeout) as info:
+        asyncio.run(wait_for_extraction_drain(counts, max_wait_s=60, poll_s=1, stuck_after_s=30,
+                                              sleep=no_sleep, clock=iter(range(0, 1000, 20)).__next__))
+    assert info.value.reason == "extraction_timeout"
+
+
+def test_merge_checkpoints_sums_live_failures():
+    a = {"done": {}, "owner_map": {}, "embed_cache": {"cache_sha256": "ab" * 32, "hits": 1,
+                                                       "misses": 1, "live_failed": 2}}
+    b = {"done": {}, "owner_map": {}, "embed_cache": {"cache_sha256": "ab" * 32, "hits": 1,
+                                                       "misses": 1, "live_failed": 3}}
+    assert merge_checkpoints([a, b])["embed_cache"]["live_failed"] == 5
