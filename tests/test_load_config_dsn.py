@@ -125,6 +125,28 @@ def test_dotenv_key_from_file_export_and_whitespace(tmp_path) -> None:
 # never its own profile's .env) had no log line anywhere to catch it. These
 # tests pin a `redacted_dsn()` helper (never prints a password) and that
 # `load_config` logs the resolved host/db through it exactly once.
+def test_apply_pg_password_fills_placeholder_from_the_environment(monkeypatch) -> None:
+    from hermes_memory.config import apply_pg_password
+
+    monkeypatch.setenv("HERMES_PG_PASSWORD", "test-pw")
+    filled = apply_pg_password("postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_test")
+    assert filled == "postgres://hermes:test-pw@127.0.0.1:5432/hermes_test"
+    assert apply_pg_password("postgres://hermes:***@127.0.0.1:5432/hermes_memory_eval") == (
+        "postgres://hermes:test-pw@127.0.0.1:5432/hermes_memory_eval"
+    )
+    assert apply_pg_password("postgres://hermes:already@127.0.0.1:5432/hermes_test") == (
+        "postgres://hermes:already@127.0.0.1:5432/hermes_test"
+    )
+    monkeypatch.delenv("HERMES_PG_PASSWORD", raising=False)
+    try:
+        apply_pg_password("postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_test")
+    except RuntimeError as exc:
+        assert "test-pw" not in str(exc)
+        assert "HERMES_PG_PASSWORD" in str(exc)
+    else:
+        raise AssertionError("placeholder without HERMES_PG_PASSWORD must fail")
+
+
 def test_redacted_dsn_strips_password_and_keeps_host_db() -> None:
     from hermes_memory.config import redacted_dsn
 

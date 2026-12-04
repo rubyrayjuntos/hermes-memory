@@ -193,6 +193,22 @@ def load_dotenv_files() -> None:
 _load_dotenv_files = load_dotenv_files
 
 
+def apply_pg_password(dsn: str) -> str:
+    """Fill ``{pg_password}`` or ``***`` from ``HERMES_PG_PASSWORD``.
+
+    The returned string is for a client connection. Do not log it.
+    A DSN that already contains a password is returned unchanged.
+    """
+    if not dsn or ("{pg_password}" not in dsn and "***" not in dsn):
+        return dsn
+    password = os.environ.get("HERMES_PG_PASSWORD", "")
+    if not password:
+        raise RuntimeError(
+            "HERMES_PG_PASSWORD is unset; it fills {pg_password} or *** in the DSN"
+        )
+    return dsn.replace("{pg_password}", password).replace("***", password)
+
+
 def redacted_dsn(dsn: str) -> str:
     """``postgres://user:***@host/db`` -- never the real password, always
     safe to log. Used only for the startup log line (2026-11-21): a profile

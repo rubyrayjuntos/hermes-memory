@@ -67,21 +67,18 @@ _DEFAULT_PW = os.environ.get("HERMES_PG_PASSWORD", "ci-local-password")
 
 def _build_hermes_test_dsn(cli_dsn: str | None = None) -> str:
     """Build DSN for hermes_test. Never returns hermes_memory prod DSN."""
+    from hermes_memory.config import apply_pg_password
+
     if cli_dsn:
         if "hermes_memory" in cli_dsn and "hermes_test" not in cli_dsn:
             raise ValueError("Refusing DSN that points to prod hermes_memory; use hermes_test")
-        return cli_dsn
+        return apply_pg_password(cli_dsn)
     env_dsn = os.environ.get("HYBRID_AGE_DSN", "")
     if env_dsn and "hermes_test" in env_dsn:
-        pw = os.environ.get("HERMES_PG_PASSWORD", _DEFAULT_PW)
-        if "***" in env_dsn and pw:
-            env_dsn = env_dsn.replace("***", pw)
-        if "{pg_password}" in env_dsn and pw:
-            env_dsn = env_dsn.replace("{pg_password}", pw)
-        return env_dsn
+        return apply_pg_password(env_dsn)
     pg_test = os.environ.get("PG_DSN_HERMES_TEST", "")
     if pg_test:
-        return pg_test
+        return apply_pg_password(pg_test)
     pw = os.environ.get("HERMES_PG_PASSWORD", _DEFAULT_PW)
     host_port = os.environ.get("HERMES_PG_HOSTPORT", "localhost:5432")
     if os.environ.get("HERMES_PG_PASSWORD") and "5450" in os.environ.get("HYBRID_AGE_DSN", ""):
