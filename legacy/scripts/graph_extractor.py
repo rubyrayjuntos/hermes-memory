@@ -186,6 +186,50 @@ def extract_linkedin_handles(text: str) -> List[str]:
 
 # ─── Graph Operations ────────────────────────────────────────────────────
 
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _ident(value: str, kind: str) -> str:
+    """Labels and graph names are Cypher identifiers, not parameters."""
+    if not _IDENT.match(value or ""):
+        raise ValueError(f"invalid AGE {kind}: {value!r}")
+    return value
+
+
+def _cypher_sql(graph: str, body: str, columns: str) -> str:
+    """AGE requires the agtype map to be a bound parameter, not a literal.
+
+    ``body`` must not contain the text being stored. A ``$$`` inside an
+    inlined name closes this dollar quote.
+    """
+    graph = _ident(graph, "graph")
+    if "$$" in body:
+        raise ValueError("cypher body contains $$; bind values instead of inlining them")
+    return (
+        f"SELECT * FROM cypher('{graph}', $$\n{body}\n$$, %s::agtype) AS ({columns})"
+    )
+
+
+def _bound_props(properties: Dict) -> tuple[str, Dict]:
+    """Cypher property map plus the agtype parameter object for its strings."""
+    params: Dict = {}
+    parts: List[str] = []
+    n = 0
+    for key, val in properties.items():
+        if not _IDENT.match(key or ""):
+            continue
+        if isinstance(val, bool):
+            parts.append(f"{key}: {'true' if val else 'false'}")
+        elif isinstance(val, (int, float)):
+            parts.append(f"{key}: {val}")
+        else:
+            pname = f"p{n}"
+            n += 1
+            params[pname] = "" if val is None else str(val)
+            parts.append(f"{key}: ${pname}")
+    return "{" + ", ".join(parts) + "}", params
+
+
 class GraphExtractor:
     """Extract entities from messages and populate the AGE knowledge graph."""
 
@@ -206,12 +250,14 @@ class GraphExtractor:
     def ensure_label(self, label: str, is_vertex: bool = True):
         """Ensure a label exists in the graph."""
         kind = "v" if is_vertex else "e"
+        graph = _ident(self.graph_name, "graph")
+        label = _ident(label, "label")
         try:
             with self.conn.cursor() as cur:
                 if is_vertex:
-                    cur.execute(f"SELECT create_vlabel('{self.graph_name}', '{label}')")
+                    cur.execute(f"SELECT create_vlabel('{graph}', '{label}')")
                 else:
-                    cur.execute(f"SELECT create_elabel('{self.graph_name}', '{label}')")
+                    cur.execute(f"SELECT create_elabel('{graph}', '{label}')")
                 self.conn.commit()
         except Exception as e:
             if "already exists" not in str(e):
@@ -224,14 +270,14 @@ class GraphExtractor:
         AGE's properties accessor returns agtype (not jsonb), so we
         parse the full vertex JSON to read properties.
         """
+        label = _ident(label, "label")
         try:
             with self.conn.cursor() as cur:
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MATCH (v:{label})
-                        RETURN v
-                    $$) AS (v agtype)
-                """)
+                cur.execute(_cypher_sql(
+                    self.graph_name,
+                    f"MATCH (v:{label})\nRETURN v",
+                    "v agtype",
+                ), ("{}",))
                 names = set()
                 for row in cur.fetchall():
                     v_str = row[0]
@@ -273,15 +319,6 @@ class GraphExtractor:
         """Rollback to a savepoint, isolating the failure."""
         cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
 
-    def _props_to_age(self, properties: Dict) -> str:
-        """Convert a Python dict to AGE property syntax: {key: 'value', ...}."""
-        parts = []
-        for k, v in properties.items():
-            # Escape single quotes in values
-            safe_v = str(v).replace("'", "\\'")
-            parts.append(f"{k}: '{safe_v}'")
-        return "{" + ", ".join(parts) + "}"
-
     def create_vertex(self, label: str, properties: Dict) -> Optional[int]:
         """MERGE a vertex by name. Returns its vertex ID (new or existing).
 
@@ -304,18 +341,20 @@ class GraphExtractor:
         if not name:
             return None
 
-        safe_name = str(name).replace("\\", "\\\\").replace("'", "\\'")
+        label = _ident(label, "label")
         sp_name = f"sp_v_{label.lower()}_{abs(hash(name)) % 10000}"
 
         try:
             with self.conn.cursor() as cur:
                 self._age_savepoint(cur, sp_name)
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MERGE (v:{label} {{name: '{safe_name}'}})
-                        RETURN v
-                    $$) AS (v agtype)
-                """)
+                cur.execute(
+                    _cypher_sql(
+                        self.graph_name,
+                        f"MERGE (v:{label} {{name: $name}})\nRETURN v",
+                        "v agtype",
+                    ),
+                    (json.dumps({"name": str(name)}),),
+                )
                 result = cur.fetchone()
                 cur.execute(f"RELEASE SAVEPOINT {sp_name}")
                 self.conn.commit()
@@ -333,19 +372,26 @@ class GraphExtractor:
 
     def create_edge(self, label: str, from_id: int, to_id: int, properties: Dict = None):
         """Create an edge between two vertices."""
-        props_json = self._props_to_age(properties or {})
+        label = _ident(label, "label")
+        prop_map, params = _bound_props(properties or {})
+        prop_suffix = f" {prop_map}" if prop_map != "{}" else ""
         sp_name = f"sp_e_{label.lower()}_{abs(hash(from_id + to_id)) % 10000}"
         try:
             with self.conn.cursor() as cur:
                 self._age_savepoint(cur, sp_name)
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MATCH (a) WHERE id(a) = {from_id}
-                        MATCH (b) WHERE id(b) = {to_id}
-                        CREATE (a)-[e:{label} {props_json}]->(b)
-                        RETURN e
-                    $$) AS (e agtype)
-                """)
+                cur.execute(
+                    _cypher_sql(
+                        self.graph_name,
+                        (
+                            f"MATCH (a) WHERE id(a) = {int(from_id)}\n"
+                            f"MATCH (b) WHERE id(b) = {int(to_id)}\n"
+                            f"CREATE (a)-[e:{label}{prop_suffix}]->(b)\n"
+                            "RETURN e"
+                        ),
+                        "e agtype",
+                    ),
+                    (json.dumps(params),),
+                )
                 cur.execute(f"RELEASE SAVEPOINT {sp_name}")
                 self.conn.commit()
         except Exception as e:
@@ -358,18 +404,22 @@ class GraphExtractor:
     def find_vertex_by_name(self, name: str) -> Optional[int]:
         """Find a vertex ID by name across all labels using Cypher."""
         labels = ["Person", "Project", "Technology", "Organization", "Concept", "Domain", "Skill", "Tool"]
-        escaped_name = name.replace("'", "\\'")
         for label in labels:
             try:
                 with self.conn.cursor() as cur:
-                    cur.execute(f"""
-                        SELECT * FROM cypher('{self.graph_name}', $$
-                            MATCH (v:{label})
-                            WHERE v.properties->>'name' = '{escaped_name}'
-                            RETURN id(v) AS vid
-                            LIMIT 1
-                        $$) AS (vid agtype)
-                    """)
+                    cur.execute(
+                        _cypher_sql(
+                            self.graph_name,
+                            (
+                                f"MATCH (v:{_ident(label, 'label')})\n"
+                                "WHERE v.name = $name\n"
+                                "RETURN id(v) AS vid\n"
+                                "LIMIT 1"
+                            ),
+                            "vid agtype",
+                        ),
+                        (json.dumps({"name": str(name)}),),
+                    )
                     row = cur.fetchone()
                     if row:
                         # Parse agtype: "12345" -> int
@@ -480,17 +530,18 @@ class GraphExtractor:
         Consulted before every write so a name can never acquire a second label
         (the Ray Swan = Person + Concept split).
         """
-        safe = str(name).replace("\\", "\\\\").replace("'", "\\'")
         best = None
         try:
             with self.conn.cursor() as cur:
                 self._age_savepoint(cur, "sp_lbl")
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MATCH (v {{name: '{safe}'}})
-                        RETURN label(v)
-                    $$) AS (l agtype)
-                """)
+                cur.execute(
+                    _cypher_sql(
+                        self.graph_name,
+                        "MATCH (v {name: $name})\nRETURN label(v)",
+                        "l agtype",
+                    ),
+                    (json.dumps({"name": str(name)}),),
+                )
                 for (raw,) in cur.fetchall():
                     lbl = str(raw).strip('"')
                     if best is None or gt.rank(lbl) > gt.rank(best):
@@ -515,27 +566,38 @@ class GraphExtractor:
         """
         try:
             with self.conn.cursor() as cur:
+                label = _ident(label, "label")
                 sp = f"sp_me_{abs(hash((label, from_id, to_id))) % 100000}"
                 self._age_savepoint(cur, sp)
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MATCH (a) WHERE id(a) = {from_id}
-                        MATCH (b) WHERE id(b) = {to_id}
-                        MERGE (a)-[e:{label}]->(b)
-                        RETURN e
-                    $$) AS (e agtype)
-                """)
+                cur.execute(
+                    _cypher_sql(
+                        self.graph_name,
+                        (
+                            f"MATCH (a) WHERE id(a) = {int(from_id)}\n"
+                            f"MATCH (b) WHERE id(b) = {int(to_id)}\n"
+                            f"MERGE (a)-[e:{label}]->(b)\n"
+                            "RETURN e"
+                        ),
+                        "e agtype",
+                    ),
+                    ("{}",),
+                )
                 cur.fetchall()
                 # Bump weight in a second statement: AGE rejects ON CREATE SET
                 # and coalesce() inside MERGE, so read-modify-write it here.
-                cur.execute(f"""
-                    SELECT * FROM cypher('{self.graph_name}', $$
-                        MATCH (a)-[e:{label}]->(b)
-                        WHERE id(a) = {from_id} AND id(b) = {to_id}
-                        SET e.weight = coalesce(e.weight, 0) + 1
-                        RETURN e
-                    $$) AS (e agtype)
-                """)
+                cur.execute(
+                    _cypher_sql(
+                        self.graph_name,
+                        (
+                            f"MATCH (a)-[e:{label}]->(b)\n"
+                            f"WHERE id(a) = {int(from_id)} AND id(b) = {int(to_id)}\n"
+                            "SET e.weight = coalesce(e.weight, 0) + 1\n"
+                            "RETURN e"
+                        ),
+                        "e agtype",
+                    ),
+                    ("{}",),
+                )
                 cur.fetchall()
                 cur.execute(f"RELEASE SAVEPOINT {sp}")
                 self.conn.commit()

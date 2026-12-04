@@ -6,9 +6,10 @@ from typing import Sequence
 
 from .age_cypher import (
     age_props,
-    age_str,
     check_label,
     cypher_call,
+    cypher_statement,
+    cypher_value,
     savepoint_name,
 )
 
@@ -395,11 +396,20 @@ class StoreConceptsMixin:
                         sp = savepoint_name("prune_orphan", idx)
                         await conn.execute(f"SAVEPOINT {sp}")
                         try:
-                            # Revalidate: degree==0 and created_at older than cutoff, locked
-                            _cy_body = f"MATCH (c:Concept) WHERE id(c) = {oid} OPTIONAL MATCH (c)-[r]-() WITH c, count(r) AS degree WHERE degree = 0 AND c.created_at IS NOT NULL AND c.created_at < {age_str(cutoff_iso)} RETURN id(c) "
-                            rows = await conn.fetch(
-                                f"SELECT * FROM {cypher_call(graph, _cy_body)} AS (id agtype)"
+                            # Revalidate: degree==0 and created_at older than cutoff, locked.
+                            # cutoff is bound; it is not inlined through age_str.
+                            _cutoff_params: dict = {}
+                            _cutoff = cypher_value(_cutoff_params, cutoff_iso)
+                            _cy_body = (
+                                f"MATCH (c:Concept) WHERE id(c) = {oid} "
+                                "OPTIONAL MATCH (c)-[r]-() WITH c, count(r) AS degree "
+                                "WHERE degree = 0 AND c.created_at IS NOT NULL AND "
+                                f"c.created_at < {_cutoff} RETURN id(c) "
                             )
+                            _sql, _args = cypher_statement(
+                                graph, _cy_body, "id agtype", _cutoff_params,
+                            )
+                            rows = await conn.fetch(_sql, *_args)
                             if not rows:
                                 await conn.execute(f"RELEASE SAVEPOINT {sp}")
                                 continue
