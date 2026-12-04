@@ -123,24 +123,41 @@ async def _count_edge(pool, label: str, src: int, dst: int) -> int:
     )
 
 
-async def _purge_session_graph(pool) -> None:
-    """Drop only this test's session flower. Not a product delete."""
-    async with pool.acquire() as conn:
+async def _purge_session_graph(store) -> None:
+    """Drop only this test's session flower. Not a product delete.
+
+    Each Cypher write has its own savepoint. A failed delete rolls back to
+    that savepoint and raises, so a leftover vertex is visible.
+    """
+    from hermes_memory.age_cypher import savepoint_name
+
+    await store.ensure_flower_labels()
+    bodies = (
+        "MATCH (t:Turn) WHERE t.session_id = 'owner-iso-session' DETACH DELETE t RETURN count(t)",
+        "MATCH (s:Session) WHERE s.name = 'owner-iso-session' DETACH DELETE s RETURN count(s)",
+    )
+    async with store.pool.acquire() as conn:
         await conn.execute("LOAD 'age';")
         await conn.execute("SET search_path = ag_catalog, public;")
         try:
-            for body in (
-                "MATCH (t:Turn) WHERE t.session_id = 'owner-iso-session' DETACH DELETE t RETURN count(t)",
-                "MATCH (s:Session) WHERE s.name = 'owner-iso-session' DETACH DELETE s RETURN count(s)",
-            ):
-                try:
-                    await conn.fetch(
-                        "SELECT * FROM cypher('hermes_knowledge', $$ "
-                        + body
-                        + " $$) AS (c agtype)"
-                    )
-                except Exception:
-                    pass
+            async with conn.transaction():
+                for idx, body in enumerate(bodies):
+                    sp = savepoint_name("owner_iso_purge", idx)
+                    await conn.execute(f"SAVEPOINT {sp}")
+                    try:
+                        await conn.fetch(
+                            "SELECT * FROM cypher('hermes_knowledge', $$ "
+                            + body
+                            + " $$) AS (c agtype)"
+                        )
+                        await conn.execute(f"RELEASE SAVEPOINT {sp}")
+                    except Exception:
+                        await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
+                        try:
+                            await conn.execute(f"RELEASE SAVEPOINT {sp}")
+                        except Exception:
+                            pass
+                        raise
         finally:
             await conn.execute("SET search_path = public;")
 
@@ -472,7 +489,7 @@ async def test_delete_owner_rows_leaves_the_other_owner(
 ) -> None:
     _assert_ci_service_dsn(hermes_test_dsn)
     delete_owner_rows_on_pool = _delete_owner_rows_on_pool()
-    await _purge_session_graph(store.pool)
+    await _purge_session_graph(store)
     try:
         alice = await _plant(store, OWNER_A, city="Austin", vec_seed=1)
         bob = await _plant(store, OWNER_B, city="Boston", vec_seed=2)
@@ -490,7 +507,7 @@ async def test_delete_owner_rows_leaves_the_other_owner(
         assert left == 0
         assert bob.span_ids[0] not in {row[0] for row in alice_sql["conversations"]}
     finally:
-        await _purge_session_graph(store.pool)
+        await _purge_session_graph(store)
 
 
 @pytest.mark.asyncio
@@ -498,7 +515,7 @@ async def test_delete_spans_leaves_the_other_owner(
     store, clean_hermes_test_db, hermes_test_dsn,
 ) -> None:
     _assert_ci_service_dsn(hermes_test_dsn)
-    await _purge_session_graph(store.pool)
+    await _purge_session_graph(store)
     try:
         alice = await _plant(store, OWNER_A, city="Austin", vec_seed=3)
         bob = await _plant(store, OWNER_B, city="Boston", vec_seed=4)
@@ -522,7 +539,7 @@ async def test_delete_spans_leaves_the_other_owner(
         assert left == 0
         assert alice_events == 1
     finally:
-        await _purge_session_graph(store.pool)
+        await _purge_session_graph(store)
 
 
 @pytest.mark.asyncio
@@ -530,7 +547,7 @@ async def test_remove_memory_entries_leaves_the_other_owner(
     store, clean_hermes_test_db, hermes_test_dsn,
 ) -> None:
     _assert_ci_service_dsn(hermes_test_dsn)
-    await _purge_session_graph(store.pool)
+    await _purge_session_graph(store)
     try:
         alice = await _plant(store, OWNER_A, city="Austin", vec_seed=5)
         bob = await _plant(store, OWNER_B, city="Boston", vec_seed=6)
@@ -547,4 +564,4 @@ async def test_remove_memory_entries_leaves_the_other_owner(
         assert bob_after["work_event"] == bob_sql["work_event"]
         assert bob_after["claim_evidence"] == bob_sql["claim_evidence"]
     finally:
-        await _purge_session_graph(store.pool)
+        await _purge_session_graph(store)

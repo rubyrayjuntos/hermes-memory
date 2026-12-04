@@ -51,12 +51,13 @@ Schema for the module is the next free `V` number. On this tree the highest file
 Write the failing test first, then the module. Run it on the CI service database `hermes_test`, or on a database whose name is an `*_eval` database. Do not point it at port `5450` or port `5452`, and do not write `hermes_memory_installed`.
 
 ```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
 pytest tests/property -q
 pytest tests/integration -q -m integration --override-ini="addopts=" --migrate \
-  --dsn "postgres://hermes@127.0.0.1:5432/hermes_test"
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_test"
 ```
 
-The integration command needs the AGE + pgvector server from `docker/Dockerfile` on a port that is not 5450 or 5452. [CONTRIBUTING.md](../../CONTRIBUTING.md) has the `docker run` line. Password stays in the environment. Do not print it, and do not commit it.
+The integration command needs the AGE + pgvector server from `docker/Dockerfile` on a port that is not 5450 or 5452. [CONTRIBUTING.md](../../CONTRIBUTING.md) has the `docker run` line. `{pg_password}` is filled from `HERMES_PG_PASSWORD` before the test client connects. `PGPASSWORD` is that same value for `psql`. Do not print either one, and do not commit them.
 
 An owner-scoped module includes a test that a second owner's delete leaves the first owner's rows. Cover the rows the module writes, not only `conversations`.
 
@@ -67,10 +68,13 @@ Accuracy stays in [docs/evals/README.md](../evals/README.md). Accessibility and 
 Run the current harness only against an `*_eval` database. `scripts/eval_memory.py` refuses port 5450, and it refuses a database name that does not match `_eval` at a word boundary or `hermes_release_gate_`. The name `hermes_memory_eval` matches. The name `hermes_memory_eval_longmemeval_500` does not, because `_` is a word character. Do not point the harness at port 5452 either. That port is the installed database. The script does not yet refuse it; you still do not use it.
 
 ```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
 python scripts/eval_memory.py \
-  --dsn "postgres://hermes@127.0.0.1:5432/hermes_memory_eval" \
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_memory_eval" \
   --json
 ```
+
+The harness fills `{pg_password}` from `HERMES_PG_PASSWORD` before it connects. Do not put the password on the command line.
 
 Create `hermes_memory_eval` on that same throwaway server. Do not create it on the installed instance.
 

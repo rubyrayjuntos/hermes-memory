@@ -75,11 +75,14 @@ Python 3.11 or newer. Dependencies are in `pyproject.toml`.
 ## Running tests
 
 ```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
 pytest tests/property -q
 pytest -q
 pytest tests/integration -q -m integration --override-ini="addopts=" --migrate \
-  --dsn "postgres://hermes@127.0.0.1:5432/hermes_test"
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_test"
 ```
+
+`{pg_password}` is replaced from `HERMES_PG_PASSWORD` before asyncpg or psycopg connects. The password stays out of the command line. `PGPASSWORD` is the same value for `psql`. Do not echo either one.
 
 `pytest -q` already excludes integration (`addopts` in `pyproject.toml`). Property tests must pass. Integration tests must pass when the change touches store, ingest, migrations, or deletion. `hermes-memory-verify` is the pipeline smoke check. It is not a reason to point at port 5452.
 
@@ -92,10 +95,13 @@ Accuracy figures that already exist are recorded in [docs/evals/README.md](docs/
 Run the harness on an `*_eval` database on the throwaway server:
 
 ```bash
+export PGPASSWORD="$HERMES_PG_PASSWORD"
 python scripts/eval_memory.py \
-  --dsn "postgres://hermes@127.0.0.1:5432/hermes_memory_eval" \
+  --dsn "postgres://hermes:{pg_password}@127.0.0.1:5432/hermes_memory_eval" \
   --json
 ```
+
+The harness fills `{pg_password}` from `HERMES_PG_PASSWORD` before it connects. Do not put the password in the command, and do not echo it.
 
 `scripts/eval_memory.py` refuses port 5450. It refuses a database name unless `_eval` sits on a word boundary, or the name contains `hermes_release_gate_`. `hermes_memory_eval` is accepted. `hermes_memory_eval_longmemeval_500` is rejected by that check today, because `_` is a word character. The script does not yet refuse port 5452. Do not use 5452 anyway. Create `hermes_memory_eval` on the throwaway server, not on the installed instance.
 
