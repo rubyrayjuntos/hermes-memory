@@ -13,6 +13,7 @@ status lives only in the files below — not on the wiki, not in archived sprint
 | How to contribute | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | How to add a module | [contributing/adding-a-module.md](contributing/adding-a-module.md) |
 | What a module declares | [module manifest contract](superpowers/specs/2026-12-04-module-manifest-contract.md) |
+| Sprint 2 modules page (reads the module manifest) | [modules visualizer](superpowers/specs/2026-12-04-sprint2-modules-visualizer-design.md) |
 | Tiered-injection measurements | [evals/README.md](evals/README.md) |
 | Accessibility and efficiency (plan; not measured yet) | [evals/accessibility-and-efficiency.md](evals/accessibility-and-efficiency.md) |
 | To know what the machine *is* | [HERMES_MEMORY_SPEC.md](specs/HERMES_MEMORY_SPEC.md) §2–4 (NOW). Do not quote §6 as current `main`. |

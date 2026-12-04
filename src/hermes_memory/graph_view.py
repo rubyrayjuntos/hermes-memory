@@ -759,6 +759,8 @@ def match_route(method: str, path: str) -> Tuple[str, Dict[str, str]]:
         return "explorer_owners", {}
     if method == "GET" and path in ("/api/librarian/explorer/snapshot",):
         return "explorer_snapshot", {}
+    if method == "GET" and path in ("/api/librarian/modules",):
+        return "modules", {}
     if method == "GET" and path.startswith("/api/librarian/explorer/"):
         rest = path[len("/api/librarian/explorer/") :]
         if rest and ".." not in rest and not rest.startswith("/"):

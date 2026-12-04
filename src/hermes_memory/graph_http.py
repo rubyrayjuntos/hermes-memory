@@ -96,6 +96,16 @@ class Handler(BaseHTTPRequestHandler):
             if route == "explorer_asset":
                 self._serve_explorer_asset(params.get("name") or "")
                 return
+            if route == "modules":
+                # Manifest-backed; flags and text work before RUNTIME is up.
+                # Row counts need the runtime pool.
+                if rt is not None:
+                    self._json(200, rt.modules())
+                else:
+                    from .module_view import modules_snapshot
+
+                    self._json(200, modules_snapshot())
+                return
             if rt is None:
                 self._json(503, {"error": "runtime not ready"})
                 return

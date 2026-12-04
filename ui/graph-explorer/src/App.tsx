@@ -49,6 +49,23 @@ interface Span {
 }
 interface SchemaRow { table: string; role: string; keys: string; count: number }
 interface Mutation { kind: string; claimId?: string; evidenceId?: string; at: string }
+interface ModuleInfo {
+  name: string;
+  enabled: boolean;
+  slot: string;
+  capability: string;
+  table: string;
+  row_count: number | null;
+  row_count_note: string;
+  row_count_scope: string;
+  resources: { ram: string; vram: string; cpu: string; disk: string };
+  data_exposure: { leaves_machine: string; notes: string };
+}
+interface ModulesSnapshot {
+  source: string;
+  errors: string[];
+  modules: ModuleInfo[];
+}
 
 const TYPE_COLOR: Record<EntType, string> = {
   person: '#234A8A', project: '#2F8F8A', place: '#C9943F', org: '#6D4AC6',
@@ -199,7 +216,9 @@ export default function App() {
   const [schema, setSchema] = useState<SchemaRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [merged, setMerged] = useState(false);
-  const [tab, setTab] = useState<'graph'|'claims'|'timelines'|'schema'|'query'|'jobs'|'shadow'>('graph');
+  const [tab, setTab] = useState<'graph'|'claims'|'timelines'|'schema'|'query'|'jobs'|'shadow'|'modules'>('graph');
+  const [modulesSnap, setModulesSnap] = useState<ModulesSnapshot | null>(null);
+  const [modulesMsg, setModulesMsg] = useState('Loading modules…');
   const [selectedEntity, setSelectedEntity] = useState('');
   const [selectedClaim, setSelectedClaim] = useState<string|null>(null);
   const [showRaw, setShowRaw] = useState(true);
@@ -318,6 +337,45 @@ export default function App() {
     }
   }
 
+  async function loadModules() {
+    const res = await fetch(apiUrl('/api/librarian/modules'));
+    if (!res.ok) throw new Error('modules ' + res.status);
+    const j = await res.json();
+    const snap: ModulesSnapshot = {
+      source: String(j.source || 'manifest'),
+      errors: Array.isArray(j.errors) ? j.errors.map((e: any) => String(e)) : [],
+      modules: Array.isArray(j.modules)
+        ? j.modules.map((m: any) => ({
+            name: String(m.name),
+            enabled: !!m.enabled,
+            slot: String(m.slot ?? ''),
+            capability: String(m.capability || 'not measured yet'),
+            table: String(m.table ?? ''),
+            row_count: m.row_count == null ? null : Number(m.row_count),
+            row_count_note: String(m.row_count_note ?? 'not measured yet'),
+            row_count_scope: String(m.row_count_scope ?? ''),
+            resources: {
+              ram: String(m.resources?.ram ?? 'not measured yet'),
+              vram: String(m.resources?.vram ?? 'not measured yet'),
+              cpu: String(m.resources?.cpu ?? 'not measured yet'),
+              disk: String(m.resources?.disk ?? 'not measured yet'),
+            },
+            data_exposure: {
+              leaves_machine: String(m.data_exposure?.leaves_machine ?? 'not measured yet'),
+              notes: String(m.data_exposure?.notes ?? 'not measured yet'),
+            },
+          }))
+        : [],
+    };
+    setModulesSnap(snap);
+    const on = snap.modules.filter(m => m.enabled).length;
+    const off = snap.modules.length - on;
+    setModulesMsg(
+      `${snap.source} · ${on} on · ${off} disabled`
+      + (snap.errors.length ? ` · ${snap.errors.length} manifest error(s)` : ''),
+    );
+  }
+
   useEffect(() => {
     (async () => {
       try {
@@ -327,6 +385,11 @@ export default function App() {
         setOwner(first);
       } catch (e: any) {
         setLoadedMsg(`Live API unavailable (${e?.message || e}). Start graph_api on :7890.`);
+      }
+      try {
+        await loadModules();
+      } catch (e: any) {
+        setModulesMsg(`Modules API unavailable (${e?.message || e}).`);
       }
     })();
   }, []);
@@ -774,7 +837,8 @@ export default function App() {
             style={{ background: 'var(--surface)', border: '2px solid var(--border)' }}>
             {([
               ['graph', 'Graph'], ['claims', 'Claims'], ['timelines', 'Timelines'],
-              ['schema', 'Schema'], ['query', 'Query'], ['jobs', 'Jobs'], ['shadow', 'Shadow'],
+              ['schema', 'Schema'], ['query', 'Query'], ['jobs', 'Jobs'],
+              ['shadow', 'Shadow'], ['modules', 'Modules'],
             ] as const).map(([k, l]) => (
               <button key={k} onClick={() => setTab(k)}
                 className={`hx-tab ${tab === k ? 'on' : ''}`}>{l}</button>
@@ -1221,6 +1285,59 @@ export default function App() {
                   <p className="text-xl font-bold mt-1" style={{ fontFamily: 'Cinzel' }}>p50 / p95 live TBD</p>
                 </div>
               </div>
+            </div>
+          )}
+
+          {tab === 'modules' && (
+            <div className="mt-4 space-y-4">
+              <div className="hx-banner">
+                {modulesMsg}. Panels render only for enabled modules. Disable drops the panel and does not delete conversations.
+                {modulesSnap?.source === 'fixture' ? ' Fixture data — not live install state.' : ''}
+              </div>
+              {(modulesSnap?.errors || []).length > 0 && (
+                <ul className="text-xs mono space-y-1" style={{ color: 'var(--muted)' }} data-manifest-errors="true">
+                  {(modulesSnap?.errors || []).map((e, i) => <li key={i}>{e}</li>)}
+                </ul>
+              )}
+              <div className="grid gap-3">
+                {(modulesSnap?.modules || []).filter(m => m.enabled).map(m => (
+                  <div key={m.name} className="hx-panel p-4" data-module={m.name} data-enabled="true">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="font-semibold text-sm tracking-[0.08em]" style={{ fontFamily: 'Cinzel' }}>
+                        {m.name}
+                      </h3>
+                      <span className="hx-chip mono" title={m.row_count_scope}>
+                        rows {m.row_count == null ? m.row_count_note : m.row_count}
+                      </span>
+                    </div>
+                    <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
+                      capability: <span className="mono">{m.capability}</span>
+                      {m.slot ? <> · slot: <span className="mono">{m.slot}</span></> : null}
+                      {m.table ? <> · table: <span className="mono">{m.table}</span></> : null}
+                    </p>
+                    <dl className="text-xs mt-3 grid sm:grid-cols-2 gap-2">
+                      <div><dt style={{ color: 'var(--muted)' }}>ram</dt><dd className="mono">{m.resources.ram}</dd></div>
+                      <div><dt style={{ color: 'var(--muted)' }}>vram</dt><dd className="mono">{m.resources.vram}</dd></div>
+                      <div><dt style={{ color: 'var(--muted)' }}>cpu</dt><dd className="mono">{m.resources.cpu}</dd></div>
+                      <div><dt style={{ color: 'var(--muted)' }}>disk</dt><dd className="mono">{m.resources.disk}</dd></div>
+                    </dl>
+                    <p className="text-xs mt-3" style={{ color: 'var(--muted)' }}>
+                      data exposure: <span className="mono">{m.data_exposure.leaves_machine}</span>
+                    </p>
+                    <p className="text-xs mt-1 italic" style={{ color: 'var(--muted-2)' }}>
+                      {m.data_exposure.notes}
+                    </p>
+                  </div>
+                ))}
+                {!modulesSnap?.modules.some(m => m.enabled) && (
+                  <p className="text-sm" style={{ color: 'var(--muted)' }}>No enabled modules.</p>
+                )}
+              </div>
+              {(modulesSnap?.modules || []).some(m => !m.enabled) && (
+                <p className="text-xs mono" style={{ color: 'var(--muted-2)' }}>
+                  Disabled (no panel): {(modulesSnap?.modules || []).filter(m => !m.enabled).map(m => m.name).join(', ')}
+                </p>
+              )}
             </div>
           )}
         </section>
