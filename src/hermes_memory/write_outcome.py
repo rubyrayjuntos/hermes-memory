@@ -67,6 +67,18 @@ def clip_detail(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {_clip_text(str(exc))}"
 
 
+def note_graph_write_failed(exc: BaseException, *, stage: Stage | None = None) -> None:
+    """Count a non-fatal graph write failure on the process-local ledger.
+
+    The turn row stays committed. Pane health reads ``graph_degraded`` from
+    ``LEDGER.counts()``; a warning log alone is not that counter.
+    """
+    LEDGER.record(
+        WriteOutcome(stage or Stage.FLOWER, Kind.GRAPH_DEGRADED),
+        exc=exc,
+    )
+
+
 class WriteLedger:
     def __init__(self) -> None:
         self._lock = threading.Lock()
