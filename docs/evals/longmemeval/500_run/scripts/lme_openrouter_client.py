@@ -16,9 +16,11 @@ from pathlib import Path
 
 import requests
 
+import lme_paths
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-LEDGER_DIR = Path("/home/rswan/.hermes/profiles/linkibinki/cache/scratch/lme_ledgers")
-LEDGER_DIR.mkdir(exist_ok=True)
+LEDGER_DIR = lme_paths.LEDGER_DIR
+LEDGER_DIR.mkdir(parents=True, exist_ok=True)
 
 # anthropic/claude-sonnet-5 via OpenRouter, confirmed 2026-11-28 (web_search):
 # $2.00 / 1M input tokens, $10.00 / 1M output tokens.

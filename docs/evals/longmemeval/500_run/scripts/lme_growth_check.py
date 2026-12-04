@@ -24,14 +24,16 @@ import json
 import sys
 import time
 
-sys.path.insert(0, "/home/rswan/Documents/Codex/hermes-memory/src")
+import lme_paths
+
+lme_paths.ensure_import_paths()
 
 from hermes_memory.config import load_config  # noqa: E402
 from hermes_memory.provider import HybridAgeMemoryProvider  # noqa: E402
 
-FROZEN_PATH = "/home/rswan/Documents/Codex/hermes-memory/docs/evals/longmemeval/dryrun_20_questions_frozen.json"
-DATASET_PATH = "/home/rswan/Documents/Codex/LongMemEval/data/longmemeval_s_cleaned.json"
-OUTPUT_PATH = "/home/rswan/.hermes/profiles/linkibinki/cache/scratch/growth_check_results.json"
+FROZEN_PATH = lme_paths.FROZEN_PATH
+DATASET_PATH = lme_paths.dataset_path()
+OUTPUT_PATH = lme_paths.GROWTH_RESULTS_PATH
 
 
 def queue_full_guard(provider: HybridAgeMemoryProvider, high_water: float = 0.6) -> None:

@@ -410,6 +410,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
         *,
         session_id: str = "",
         messages: Any = None,
+        captured_at: str | None = None,
     ) -> None:
         sid = session_id or self._session_id or "default"
         config = getattr(self, "config", None)
@@ -425,6 +426,10 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 "content": content[:8000],
                 "previous_conversation_id": self._last_turn_id.get(sid),
             }
+            if captured_at:
+                # Benchmark / replay callers stamp event time explicitly so
+                # temporal retrieval sees haystack dates, not ingest wall clock.
+                item["captured_at"] = captured_at
             if work_capture_on and messages is not None and role == "assistant":
                 # T5.1: only the assistant item's write triggers work-event
                 # capture (see _capture_work_events), and only when the
