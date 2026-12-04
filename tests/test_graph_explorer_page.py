@@ -10,6 +10,7 @@ flag, and it must not relax the guard.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 from hermes_memory.graph_explorer_page import (
@@ -63,6 +64,29 @@ def test_shipped_plugin_is_experimental_and_off_by_default():
     assert "src: DEFAULT_EXPLORER_URL" not in text
     assert "allow_private_urls" not in text
     assert "HERMES_ALLOW_PRIVATE_URLS" not in text
+
+
+def test_plugin_route_renders_the_notice_and_no_iframe_by_default():
+    """Execute plugin.js the way Desktop loads it: the route render, not a text scan.
+
+    Hermes Desktop evaluates plugin.js as one module and rejects relative
+    imports, so the page logic stays in that file. This runs that file with
+    the SDK stubs and renders ``/graph-explorer``.
+    """
+    script = ROOT / "tests" / "render_graph_explorer_page.mjs"
+    proc = subprocess.run(
+        ["node", str(script)],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "route=/graph-explorer" in proc.stdout
+    assert "default iframe=absent" in proc.stdout
+    assert "default badge=experimental" in proc.stdout
+    assert "opt-in iframe=http://127.0.0.1:7890/api/librarian/explorer" in proc.stdout
+    assert "override iframe=http://127.0.0.1:17890/api/librarian/explorer" in proc.stdout
 
 
 def test_docs_mark_the_in_hermes_page_experimental_and_default_off():
