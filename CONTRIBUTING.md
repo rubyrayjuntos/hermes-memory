@@ -53,6 +53,18 @@ level-6 artifact, not a sentence.
 - Interface sketches in [`docs/plans/v0.1.md`](docs/plans/v0.1.md) §3 are
   historical; live contracts are the code + `HERMES_MEMORY_SPEC.md` §2–4.
 
+Merged branches are removed by the weekly
+[`branch-cleanup`](.github/workflows/branch-cleanup.yml) workflow (Mondays
+09:00 UTC) after the pull request merges. `wip/*` is exempt, along with
+`release/*`, `gh-pages`, protected branches, and any branch that still has an
+open pull request. A scheduled run only reports. Deletion runs when someone
+starts the workflow manually with **delete** enabled, or when the repository
+variable `BRANCH_CLEANUP_DELETE` is `true`. That variable starts unset.
+
+Enable **Settings → General → Pull Requests → Automatically delete head branches**
+so GitHub removes the head branch at merge time. The weekly job is the backstop
+for squash merges and for branches that setting leaves behind.
+
 ## Running Tests
 
 ```bash
