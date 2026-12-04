@@ -1,18 +1,24 @@
 # LongMemEval-S full run (500 questions, 4 conditions)
 
-**Status at this commit: IN PROGRESS.** Ingest and the tiered conditions
-are running in the background (ingest is the long pole, ~20h projected);
-`no_memory` is complete (500/500); `full_context` stopped at its $12
-spend cap with 35/50 of its fixed subset done. This file documents the
-methodology and the partial numbers available *as of this commit* --
-every number below cites the file it came from, and anything not yet
-measured says so explicitly. A follow-up commit on this branch will
-carry the completed run.
+**Status at this commit: the v1.0.1 run below is the historical partial
+record.** A v1.0.2 re-run is prepared and has not been executed. Its
+accessibility metrics are **not measured yet**. Commands are in
+[RUNBOOK.md](RUNBOOK.md). `config.json` pins v1.0.2 and
+`hermes_memory_eval_lme500_v102`. The old database
+`hermes_memory_eval_longmemeval_500` is kept.
 
-## Pin / provenance (exact config: `config.json`)
+The v1.0.1 ingest and the tiered conditions were in progress when that
+record was written (ingest was the long pole, ~20h projected);
+`no_memory` was complete (500/500); `full_context` stopped at its $12
+spend cap with 35/50 of its fixed subset done. Every number below cites
+the file it came from. Those numbers are not a v1.0.2 result.
 
-- hermes-memory: **v1.0.1** (`98cd4b5`) -- includes the #123 noun-lookup
-  scoping fix and the V24 migration, merged via PR #128.
+## v1.0.1 pin (historical)
+
+`config.json` is the v1.0.2 re-run pin, not this section.
+
+- hermes-memory for the numbers below: **v1.0.1** (`98cd4b5`) -- includes
+  the #123 noun-lookup scoping fix and the V24 migration, merged via PR #128.
 - LongMemEval: official repo at commit `9e0b455f` (vendored single-commit
   snapshot). Dataset `longmemeval_s_cleaned.json`,
   sha256 `d6f21ea9d6...8e9c78`.
@@ -26,9 +32,10 @@ carry the completed run.
 - Answer model: `anthropic/claude-sonnet-5` via OpenRouter, temperature
   0.0, 500 max output tokens/question (recorded per-question in every
   trace row).
-- Eval database: fresh `hermes_memory_eval_longmemeval_500`, built from
-  `scripts/migrate.py` against v1.0.1 (no `--reuse-dsn`). Never touches
-  the installed database or port 5450.
+- Eval database for the numbers below: `hermes_memory_eval_longmemeval_500`,
+  built from `scripts/migrate.py` against v1.0.1 (no `--reuse-dsn`). The
+  v1.0.2 re-run uses `hermes_memory_eval_lme500_v102` instead. Neither
+  touches `hermes_memory_installed` or port 5450.
 
 ## Four conditions
 

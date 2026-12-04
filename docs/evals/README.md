@@ -86,8 +86,7 @@ that need several facts. Set `tiered_injection: false` to opt out.
 
 ## LongMemEval
 
-A full LongMemEval run (500 questions) is in progress and is not part of v1.0.0 or v1.0.1.
-A finished accuracy figure is not in this repository.
+A full LongMemEval run (500 questions) was in progress on v1.0.1 and is not a finished accuracy figure. The v1.0.2 re-run is prepared in [`longmemeval/500_run/RUNBOOK.md`](longmemeval/500_run/RUNBOOK.md) and is not measured yet.
 
 A 20-question dry run exists ([`longmemeval/dryrun_20q_final_report.json`](longmemeval/dryrun_20q_final_report.json)).
 With 3–4 questions per category, it is too small to read as an accuracy result, so this page

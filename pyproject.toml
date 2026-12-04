@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-memory"
-version = "1.0.2"
+version = "1.1.0"
 description = "Postgres + Apache AGE Vector & Graph Database with prompt context injection for Hermes Agent"
 readme = "README.md"
 license = {text = "MIT"}
@@ -55,6 +55,7 @@ hermes-librarian-uninstall = "hermes_memory.librarian_install:main_uninstall"
 hermes-memory-api = "hermes_memory.graph_api:main"
 hermes-memory-backfill-about = "hermes_memory.backfill:main"
 hermes-memory-backfill = "hermes_memory.backfill:deprecated_main"
+hermes-memory-doctor = "hermes_memory.module_doctor:main"
 
 [project.entry-points."hermes_agent.memory_providers"]
 hybrid-age = "hermes_memory:register"

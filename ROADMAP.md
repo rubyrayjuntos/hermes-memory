@@ -116,7 +116,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 | Sprint | Release | Items | What users get | Release exit |
 |---|---|---|---|---|
 | 0 | **v1.0.2** patch, tagged 2026-12-04 (`42a5f48`) | Six parallel lanes: installer, free CI, #118 and #127, docs, visualizer fix-or-flag, prefetch warm-up | A plugin you can install from a wheel and roll back to v1.0.1. The visualizer page is not broken. The first prefetch after a cold start is not an empty memory. | Done. Tag `v1.0.2`. |
-| 1 | **v1.1.0** minor, target Tue 22 Dec 2026 | Work order: LongMemEval re-run, then the release process, then the three lanes (manifest and the reference module; harness; isolation and contributor onboarding) | Same default memory behavior. A manifest, a copyable reference module, and onboarding pages if they are green. The re-run's numbers stay **not measured yet** until its files exist. | Must-be-green list. See [Sprint 1 work order](#sprint-1-work-order). |
+| 1 | **v1.1.0** minor, tagged 2026-12-04 (target was Tue 22 Dec 2026). **Done**, except the LongMemEval re-run, which is **not run** | Work order: LongMemEval re-run, then the release process, then the three lanes (manifest and the reference module; harness; isolation and contributor onboarding) | Same default memory behavior. A manifest, a copyable reference module, and onboarding pages if they are green. The re-run's numbers stay **not measured yet** until its files exist. | Must-be-green list. See [Sprint 1 work order](#sprint-1-work-order). |
 | 2 | **v1.2.0** minor, target Mon 4 Jan 2027 | One lane. Depends on the manifest and the Sprint 0 page decision. | A page that shows which modules are on and the rows they wrote. | Must-be-green list. |
 | 3 | **v1.2.1** patch, target Mon 11 Jan 2027 | One lane. Depends on the harness. | No default change. A published sweep JSON for every arm that finished. | Must-be-green list. |
 | 4 | **v1.3.0** minor, target Mon 18 Jan 2027 | One lane. Depends on the manifest and the harness. | Opt-in counting and sums if the flag is in the tag. | Must-be-green list. |
@@ -189,6 +189,8 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 ## Sprint 1 work order
 
+**Status at v1.1.0 (2026-12-04).** S2 (release process, #144), the manifest and reference module (#146), the harness (#145), and owner isolation with onboarding (#143) are merged. S1's re-run is **not run**: the harness and `RUNBOOK.md` are in the repo, and the run needs Ray's Quadro T1000 and about 20 hours of ingest. It rides the next tag, and no accuracy or resource figure exists until its committed files do.
+
 <a id="sprint-1-work-order"></a>
 
 Decided 2026-12-04, after v1.0.2. Target stays **v1.1.0 on Tue 22 Dec 2026**. This section does not move that date. A fresh ingest is outside the agent-day formula. A metric this sprint does not collect is **not measured yet**. Horizon II is this sprint: the manifest, one copyable reference module, the harness, and onboarding. The roadmap item numbers below stay the summary-table numbers. The work order in front of them is what changed.
@@ -243,7 +245,7 @@ A lane that is not green on Tue 22 Dec 2026 rides the next tag behind its flag, 
 
 ### 1. Modular scaffolding and load manifest
 
-**Core. Sprint 1.** Status: Not started.
+**Core. Sprint 1.** Status: Done in v1.1.0 (#146). Exit test `tests/test_module_manifest_acceptance.py` inserts 3 conversation rows on `manifest_module_eval` and asserts the count stays 3 after the flag is turned off and after `reference_note` is dropped (source: that test). Batched writes are not in this change.
 
 **Goal.** Fixed slots: on write, at retrieval, on rank, in the background. Each module has a flag that defaults off, and brings its own tables, migration, tests, and benchmark delta. The installer reads and writes one manifest: modules on, versions, migrations applied, dependency checks, a doctor/drift command, and secrets named only by env var. The manifest records embedder model and version. The module interface takes batched writes. Derived tables carry source turn ids so deletes propagate.
 
@@ -281,7 +283,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 2. Experiment harness and landing gate
 
-**Core. Sprint 1.** Status: Not started.
+**Core. Sprint 1.** Status: Done in v1.1.0 (#145). The re-run itself is not run. Accessibility numbers are not measured yet.
 
 **Goal.** Answer-only re-runs on a database the real migrations already built. Before any answer-model call, refuse unless landed/landable embeddings are at least 98% (Ray's bar; see Open decisions). Record per answer: tokens, latency, and cost when the API returns it; otherwise dollars are `unknown`. Also record the accessibility and efficiency metrics in [docs/evals/accessibility-and-efficiency.md](docs/evals/accessibility-and-efficiency.md). Modest-hardware performance is a release metric starting with that plan. A metric the run did not collect is `not measured yet`, not a guessed number. The first configuration is the zero-extra-LLM-calls baseline. Later arms enable one optional module at a time. The CI smoke that runs on every PR is a fixture with no hosted model (see Release engineering). A live ~30-question smoke is weekly or manual, not every push.
 
