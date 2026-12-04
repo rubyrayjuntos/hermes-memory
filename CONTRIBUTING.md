@@ -11,7 +11,7 @@ Use the labels that already exist on the repository:
 - `good first issue` — a bounded first change
 - `help wanted` — a change that needs a contributor
 
-[`ROADMAP.md`](ROADMAP.md) also recommends the names `good-first-issue` and `help-wanted`. Those hyphenated labels are not on the repository today. Do not file a second roadmap. `ROADMAP.md` is the plan; it lands with the roadmap branch (`cursor/gap-area-specs-cfd8`, PR #130) and is not on `main` yet.
+[`ROADMAP.md`](ROADMAP.md) also recommends the names `good-first-issue` and `help-wanted`. Those hyphenated labels are not on the repository today. The labels that exist are `good first issue` and `help wanted`. Do not file a second roadmap. `ROADMAP.md` is on `main`.
 
 Sprint 1 adds the module-flag rules and the `*_eval` database rule to this page. Until that sprint, the rules in the sections below are the ones to follow.
 

@@ -8,6 +8,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 - README is the v1.0.1 front door: the quickstart pins the `v1.0.1` tag, the feature list separates default / opt-in / experimental, and answering is described as vector retrieval with the graph off the prompt path. Roadmap and contributing are linked from the top. The tiered-injection tables moved to `docs/evals/README.md` with the same figures and the same JSON sources. `CONTRIBUTING.md` points at `ROADMAP.md` and at the existing `good first issue` / `help wanted` labels.
+- Uninstall commands are separate alternatives, with an explicit warning that `--force` without `--keep-db` deletes the database volume. The release note matches `.github/workflows/ci.yml` after #131: the `release` job attaches `dist/*.whl` and does not publish to a package index. The in-Hermes Graph page is described as experimental and off until `localStorage['hermes.graphExplorerExperimental']` is `'1'`.
 
 ## [1.0.1] - 2026-11-28
 

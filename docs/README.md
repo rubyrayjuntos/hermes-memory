@@ -16,7 +16,7 @@ status lives only in the files below — not on the wiki, not in archived sprint
 | To know what evidence “done” needs | [DEFINITION_OF_DONE.md](../DEFINITION_OF_DONE.md) (pane = level 6 + artifact) |
 | To avoid restating a verified-wrong claim | [CORRECTIONS.md](CORRECTIONS.md) |
 | Pane hover / click / funnel rules | [PANE_INTERACTION_SPEC.md](PANE_INTERACTION_SPEC.md) |
-| The live inspector (experimental) | Claims explorer at `http://127.0.0.1:7890/api/librarian/explorer`. The pane route `http://127.0.0.1:7890/api/librarian/pane` still serves `docs/graph/fountain.html`. Both are served by `graph_http.py`. Neither is on the answer path. |
+| The live inspector | Browser pages, still served by `graph_http.py`: claims explorer at `http://127.0.0.1:7890/api/librarian/explorer`, and `http://127.0.0.1:7890/api/librarian/pane` (`docs/graph/fountain.html`). The in-Hermes Graph page is experimental and off by default (`hermes.graphExplorerExperimental` in localStorage). Neither page is on the answer path. |
 | AGE / Cypher gotchas | [age-quirks.md](age-quirks.md) |
 | Agent conventions | [AGENTS.md](../AGENTS.md) |
 
@@ -47,7 +47,7 @@ Archived documents are kept in [`docs/archive/`](archive/README.md) for historic
 - [`docs/archive/research/`](archive/research/README.md) — Research swarm briefs (some findings were disproven).
 - [`docs/archive/superseded/`](archive/superseded/README.md) — Superseded specs (`architecture.md`, `persistent-memory-spec.md`).
 - `docs/superpowers/` — Working session notes from the Superpowers planning skill.
-- `docs/pane-prototype.html`, `docs/hermes_librarian_traversal_expansion_simulator.html`, `docs/dashboard/`, `docs/graph/3d.html` — Prototypes / legacy demos. The claims page to use is Graph Explorer (`ui/graph-explorer`, built to `docs/graph/explorer/`). The pane route still serves `fountain.html`; treat that page as experimental, same as the explorer.
+- `docs/pane-prototype.html`, `docs/hermes_librarian_traversal_expansion_simulator.html`, `docs/dashboard/`, `docs/graph/3d.html` — Prototypes / legacy demos. The claims page served in a browser is Graph Explorer (`ui/graph-explorer`, built to `docs/graph/explorer/`). The pane route still serves `fountain.html`. The in-Hermes Graph embed is experimental and off until `hermes.graphExplorerExperimental` is set.
 
 The sentences below repeat the criteria table's snapshot at `58e2662` (2026-09-08). Re-check [`RELEASE_CRITERIA.md`](../RELEASE_CRITERIA.md) before treating a row as closed. They are not a fresh audit of v1.0.1.
 

@@ -23,7 +23,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Ruff
-        run: ruff check src tests
+        run: ruff check src tests scripts/ci_schema_rehearsal.py scripts/ci_wheel_install.py
       - name: Write-path log ban
         run: |
           # Live write modules: Exception handlers must not hide at debug.
@@ -183,10 +183,96 @@ jobs:
       - name: Verify pipeline with live embeddings
         run: hermes-memory-verify --dsn "$HYBRID_AGE_DSN" --require-embed
 
+  # Check name: "wheel (clean venv)". Not on the daily cron.
+  wheel:
+    name: wheel (clean venv)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel and install it in a clean venv
+        run: python scripts/ci_wheel_install.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hermes-memory-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # Check name: "schema (fresh AGE)". One image build for both rehearsals.
+  schema:
+    name: schema (fresh AGE)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the previous release tag
+        run: git fetch --depth 1 origin refs/tags/v1.0.1:refs/tags/v1.0.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the migrator driver
+        run: |
+          python -m pip install --upgrade pip
+          pip install "psycopg[binary]"
+      - name: Build postgres image (AGE + pgvector)
+        run: docker build -t hermes-memory-postgres:ci -f docker/Dockerfile .
+      - name: Start postgres
+        run: |
+          docker run -d --name hermes_pg_schema \
+            -e POSTGRES_USER=hermes \
+            -e POSTGRES_PASSWORD=ci-local-password \
+            -e POSTGRES_DB=postgres \
+            -p 5432:5432 \
+            --health-cmd "pg_isready -U hermes -d postgres" \
+            --health-interval 5s --health-timeout 5s --health-retries 12 \
+            hermes-memory-postgres:ci
+      - name: Wait for postgres
+        run: |
+          for i in $(seq 1 30); do
+            pg_isready -h 127.0.0.1 -p 5432 -U hermes && break
+            sleep 2
+          done
+          pg_isready -h 127.0.0.1 -p 5432 -U hermes
+      - name: Migrations from zero
+        run: |
+          python scripts/ci_schema_rehearsal.py from-zero \
+            --dsn "postgres://hermes:ci-local-password@127.0.0.1:5432/hermes_ci_migrate"
+      - name: Upgrade from v1.0.1 and rollback
+        run: |
+          python scripts/ci_schema_rehearsal.py upgrade-rollback \
+            --dsn "postgres://hermes:ci-local-password@127.0.0.1:5432/hermes_ci_upgrade" \
+            --previous-tag v1.0.1 \
+            --container hermes_pg_schema
+
+  # Check name: "release gate (static)". Default mode only: no --live, no --execute.
+  release_gate:
+    name: release gate (static)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Static release gate
+        run: python scripts/release_gate.py
+
   release:
     name: GitHub Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, property, integration]
+    needs: [lint, property, integration, wheel, schema, release_gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -208,8 +294,21 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: hermes-memory-wheel
+          path: dist
+
+      - name: Require the wheel built by the clean-venv job
+        run: |
+          set -euo pipefail
+          count=$(find dist -name '*.whl' | wc -l)
+          test "$count" -eq 1
+          find dist -name '*.whl' -print
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+          files: dist/*.whl

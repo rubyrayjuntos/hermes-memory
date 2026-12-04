@@ -68,7 +68,7 @@ Default answering does not call it. The pane's mention-edge view calls the same 
 | Piece | State in v1.0.1 |
 |---|---|
 | Work capture | `work_capture: false`. Tables exist for work items and events. Gate G5 has not flipped the default (`config.py`). Leave it off unless you are ready to inspect the rows |
-| Visualizer | Experimental. Install starts a read-only inspector on `http://127.0.0.1:7890/api/librarian/pane` (fountain page) and `http://127.0.0.1:7890/api/librarian/explorer` (claims explorer). Neither page is on the path that answers. Sprint 0 will either fix the page or put it behind an experimental flag ([ROADMAP.md](ROADMAP.md)). The desktop pin is `desktop-plugins/graph-explorer/`; copying it in does not make the page part of the supported answer path |
+| Visualizer | Install still starts a read-only inspector on `http://127.0.0.1:7890/api/librarian/pane` (fountain page) and `http://127.0.0.1:7890/api/librarian/explorer` (claims explorer). Open those in a browser. The in-Hermes Graph page is experimental and off by default: `GRAPH_EXPLORER_EXPERIMENTAL` is false, and the page embeds only after `localStorage.setItem('hermes.graphExplorerExperimental', '1')` and a reload. With the flag off, pinning `desktop-plugins/graph-explorer/` shows a notice and does not iframe the inspector. Hermes blocks `127.0.0.1` on the `@url` accessor; the plugin does not bypass that guard. The embed stays experimental. Neither page is on the path that answers. |
 
 Recall works with the inspector closed.
 
@@ -80,7 +80,7 @@ The direction is local-first. Do the deterministic step first, and call a model 
 
 <a id="Quick-Start"></a>
 
-Today's install path is the wheel built from the `v1.0.1` tag, then `hermes-memory-install`. Nothing is published to PyPI. A GitHub Release is created for the tag; the release job does not upload a wheel (`.github/workflows/ci.yml`).
+Today's install path is the wheel built from the `v1.0.1` tag, then `hermes-memory-install`. Nothing is published to PyPI. A push of a `v*` tag runs the `release` job in `.github/workflows/ci.yml` after lint, property, integration, `wheel (clean venv)`, `schema (fresh AGE)`, and `release gate (static)`. The release job checks the tag against `pyproject.toml` and `CHANGELOG.md`, then attaches the `dist/*.whl` from the clean-venv job to the GitHub Release. It does not publish that wheel to a package index.
 
 Sprint 0 (v1.0.2) is landing a branded installer CLI that explains each option, including `SKILL.md` `external_dirs` wiring. That command is not in v1.0.1. Until it ships, use the commands below.
 
@@ -120,9 +120,18 @@ Exit code 0 from verify means the layers it checks passed. Say a few concrete fa
 
 ### Uninstall
 
+These are alternatives. Run one of them. `--force` only skips the confirmation prompt. Without `--keep-db`, uninstall appends `--volumes` to the installed Compose shutdown (`src/hermes_memory/uninstall_cli.py`) and the database volume is deleted with the memories in it.
+
+Keep the database:
+
+```bash
+hermes-memory-uninstall --force --keep-db
+```
+
+Delete the database volume as well:
+
 ```bash
 hermes-memory-uninstall --force
-hermes-memory-uninstall --force --keep-db
 ```
 
 ## Configuration
