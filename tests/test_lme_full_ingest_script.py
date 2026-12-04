@@ -81,6 +81,7 @@ def test_eval_harness_scripts_pass_ruff():
         pytest.skip("ruff not installed")
     repo = Path(__file__).resolve().parents[1]
     paths = ["docs/evals/longmemeval/500_run/scripts", "scripts/lme_embed_cache.py",
-             "scripts/lme_ingest_tools.py"]
+             "scripts/lme_ingest_tools.py", "scripts/lme_embed_server.py",
+             "scripts/lme_embed_client.py", "scripts/lme_embed_parity.py"]
     result = subprocess.run([ruff, "check", *paths], cwd=repo, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

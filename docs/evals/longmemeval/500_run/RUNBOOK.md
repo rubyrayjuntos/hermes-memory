@@ -83,6 +83,8 @@ questions are in `profile_8_questions.json` (ids only).
   is built first by **one GPU process**, and the shards embed their cache
   misses on the **CPU**, so no shard ever initialises CUDA. Expected result:
   8/8 questions landed.
+- Arm C3: the same 8 questions and 4 shards, but live embeds go to **one
+  shared GPU embed server** instead of four CPU copies (see "Arm C3" below).
 
 Why arm C is set up that way: noun labels and claim texts are produced
 during ingest, so they can never be in the cache. In the first run of
@@ -186,6 +188,128 @@ to more than the wall time. To commit a profile, copy it into
 with `DROP DATABASE hermes_memory_eval_lmeprof_a;` (and `_b`, `_c2`) on the
 same container.
 
+## Arm C3: one shared GPU embed server (live embeds off the CPU)
+
+Arm C2 landed 8/8 but ran at 333 to 397 ms per turn per shard (Ray's C2
+profiles) because every shard embeds its noun labels and claim texts on the
+CPU, while the GPU sat idle. Arm C3 keeps the cache build as is and adds
+`scripts/lme_embed_server.py`: **one** process holds **one** CUDA model on the
+T1000 and listens on 127.0.0.1 only. The four shards send their cache-miss
+embeds to it (`--live-embed-device server --embed-server URL`). The server
+merges concurrent requests from all shards into padded, deduplicated batches
+(`--max-batch-texts`, `--max-batch-chars`, `--max-wait-ms`), so the GPU sees
+big batches instead of single texts. Each shard also keeps an in-memory LRU
+(`--live-memo-size`, default 20000) so a repeated noun label is never embedded
+twice. The shards still never initialise CUDA (`CUDA_VISIBLE_DEVICES` is
+empty in each shard), so only the server process uses the GPU.
+
+It never falls back silently. If the server is unreachable or serves another
+model or dimension, the shard refuses to start with
+`embed_server_unreachable` or `embed_server_mismatch`. If it dies mid-run,
+the question fails closed with reason `embed_server_error` and the shard
+stops. A CPU fallback exists only with the explicit flag
+`--embed-server-fallback cpu` and is counted in the profile; do not use it for
+this arm.
+
+Order matters on the 4 GB card: the cache build and the server are each a
+CUDA process, so they must not run at the same time. Build and check the
+cache, then start the server, then run the shards, then stop the server.
+
+From the repository root (new database `hermes_memory_eval_lmeprof_c3`, new
+artifact directory `artifacts/prof-c3`, so earlier results are not resumed):
+
+```bash
+export LME_DATASET_PATH="/path/to/LongMemEval/data/longmemeval_s_cleaned.json"
+export LME_MACHINE="Ray's Quadro T1000 4 GB"
+docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+  -c "CREATE DATABASE hermes_memory_eval_lmeprof_c3 OWNER hermes;"
+python scripts/migrate.py --dsn "postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lmeprof_c3"
+docker exec hermes-eval-lme500-v102 psql -U hermes -d postgres \
+  -c "ALTER DATABASE hermes_memory_eval_lmeprof_c3 SET synchronous_commit = off;"
+
+# 1. Build the cache in ONE GPU process (adds only what is missing), then check it.
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH" \
+  --only docs/evals/longmemeval/500_run/profile_8_questions.json --device cuda
+python scripts/lme_embed_cache.py --dataset "$LME_DATASET_PATH" \
+  --only docs/evals/longmemeval/500_run/profile_8_questions.json --check
+# must print "missing": 0 and exit 0
+
+# 2. Parity: the cache was built on the GPU. Re-embed a seeded sample of 500 of its
+#    texts on the CPU and compare. Prints cosine stats only (no text).
+mkdir -p docs/evals/longmemeval/500_run/artifacts/prof-c3
+python scripts/lme_embed_parity.py --dataset "$LME_DATASET_PATH" \
+  --only docs/evals/longmemeval/500_run/profile_8_questions.json \
+  --cache docs/evals/longmemeval/500_run/artifacts/embed_cache --sample 500 \
+  --out docs/evals/longmemeval/500_run/artifacts/prof-c3/parity_cache_vs_cpu.json
+
+# 3. Start the server (loads one CUDA model; refuses to start if CUDA is not active).
+python scripts/lme_embed_server.py --device cuda --port 8791 \
+  > docs/evals/longmemeval/500_run/artifacts/prof-c3/embed_server.log 2>&1 &
+echo $! > docs/evals/longmemeval/500_run/artifacts/prof-c3/embed_server.pid
+until curl -sf http://127.0.0.1:8791/health; do sleep 2; done   # prints model, dim, providers
+nvidia-smi --query-gpu=memory.used --format=csv                 # ONE process; note the MiB
+
+# 4. Four shards, cache-first, live embeds through the server.
+cd docs/evals/longmemeval/500_run
+PROF="postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lmeprof"
+time (
+  for i in 0 1 2 3; do
+    HYBRID_AGE_DSN="${PROF}_c3" LME_ARTIFACT_DIR="$PWD/artifacts/prof-c3" \
+      python scripts/lme_full_ingest.py --only profile_8_questions.json \
+      --shards 4 --shard-index "$i" --embed-cache artifacts/embed_cache \
+      --live-embed-device server --embed-server http://127.0.0.1:8791 \
+      --profile --profile-arm C3 \
+      > "artifacts/prof-c3/shard$i.log" 2>&1 &
+  done
+  wait
+)
+grep -h "INGEST COMPLETE" artifacts/prof-c3/shard*.log
+
+# 5. Stop the server (SIGTERM; it prints its final stats to the log), then read them.
+kill "$(cat artifacts/prof-c3/embed_server.pid)"; sleep 2
+tail -n 40 artifacts/prof-c3/embed_server.log
+
+python - <<'EOF'
+import glob, json
+for f in sorted(glob.glob("artifacts/prof-c3/committed/ingest_profile_*.json")):
+    r = json.load(open(f))
+    c = r["embed_server"]["client"]
+    print(f.split("/")[-1], r["landed_turns"], "turns", r["ms_per_landed_turn"], "ms/turn",
+          "live", r.get("live_embed_device"), "cuda_visible", repr(r.get("cuda_visible_devices")),
+          "failed", r.get("failed_count", 0))
+    print("   server req", c["requests"], "texts", c["texts"], "errors", c["errors"],
+          "latency_ms", c["latency_ms"], "batch", c["batch_texts"])
+    print("   live_by_kind", r["embed_cache"]["live_by_kind"], "memo", r["embed_cache"]["memo"])
+    for q in r.get("failed_questions", []):
+        print("   FAILED", q)
+EOF
+```
+
+Optional, with the server stopped and the GPU free: a fresh CUDA vs CPU
+comparison with no cache involved:
+`python scripts/lme_embed_parity.py --dataset "$LME_DATASET_PATH" --only docs/evals/longmemeval/500_run/profile_8_questions.json --cuda --sample 300`.
+
+What to expect: `INGEST COMPLETE: 2/2 selected questions landed.` from each
+shard (8/8 in total), `live server`, `cuda_visible ''` in every shard
+profile, `server req` above 0 with `errors 0`, and no `FAILED` lines.
+`nvidia-smi` should show the server as the only process using the GPU. How
+much faster this is than C2 (333 to 397 ms/turn) is **not measured yet**; the
+profiles answer it. Parity is expected to be near 1.0 but is **not measured
+on the box that wrote this change** (it has no GPU), so the numbers come from
+your T1000: send the `cosine` block back. If shards print
+`embed_server_unreachable` the server is not up; if a shard stops with
+`embed_server_error`, restart the server and re-run that shard index
+(it resumes).
+
+Send back: the `time` line, the printout above,
+`artifacts/prof-c3/committed/ingest_profile_C3_shard*of4.json`,
+`artifacts/prof-c3/parity_cache_vs_cpu.json`, the server's final stats (the
+`tail` of `embed_server.log`) and the `nvidia-smi` line. The profile's
+`embed_server.client` block has request latency and batch sizes;
+`embed_cache.live_by_kind` counts live embeds by kind (turn, noun_label, claim),
+and `embed_cache.memo` the LRU hits and misses. Drop the database afterwards
+with `DROP DATABASE hermes_memory_eval_lmeprof_c3;`.
+
 ## 4. Ingest on the Quadro T1000 (fast path)
 
 ### 4a. Build the embed cache once, on the GPU, in one process (required for sharded runs)
@@ -248,13 +372,17 @@ The setting the run saw is recorded in the checkpoint as
 Owners are per question, so the shards never write the same rows. Pick K
 from arm C of §P (4 is the starting point on this host). Each shard keeps
 its own checkpoint and resource log and resumes on its own. A sharded run
-requires `--embed-cache` and CPU live embeds: the script sets
+requires `--embed-cache` and CPU (or shared-server, see arm C3) live embeds: the script sets
 `CUDA_VISIBLE_DEVICES` to empty before it loads any model, builds the
 live embedder with the CPU execution provider only, and refuses
 `--live-embed-device auto`. No shard initialises CUDA, so K processes do
 not compete for the 4 GB card. The extraction worker's claim embeds use the
 same embedder object, so they run on the CPU too. How fast CPU live embeds
 are at full scale is **not measured yet**: arm C's profile has the numbers.
+Arm C3 replaces the four CPU copies with one shared GPU embed server
+(`--live-embed-device server --embed-server http://127.0.0.1:8791`); use it
+for the full run only after its profile shows it is faster and parity looks
+right.
 
 ```bash
 cd docs/evals/longmemeval/500_run

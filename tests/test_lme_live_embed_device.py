@@ -258,3 +258,203 @@ def test_runbook_builds_the_profile_cache_before_the_first_arm_that_reads_it():
     book = (SCRIPTS.parent / "RUNBOOK.md").read_text()
     section = book[book.index("## P. 8-question profiling run"):book.index("## 4. Ingest")]
     assert section.index("lme_embed_cache.py") < section.index("--embed-cache artifacts/embed_cache")
+
+
+# -- shared GPU embedding server mode ---------------------------------------------
+
+
+def _server_fixture():
+    import threading
+
+    from scripts.lme_embed_server import EmbedHTTPServer, MicroBatcher
+
+    def model(texts):
+        return [[0.1] * 768 for _ in texts]
+
+    batcher = MicroBatcher(model, max_batch_texts=8, max_wait_ms=1, max_batch_chars=10**6)
+    batcher.start()
+    server = EmbedHTTPServer(("127.0.0.1", 0), batcher, info={
+        "model_id": "nomic-ai/nomic-embed-text-v1.5", "dim": 768, "device": "cuda",
+        "providers": ["CUDAExecutionProvider"], "precision": "fp32"})
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, batcher, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+@pytest.fixture
+def embed_server():
+    server, batcher, url = _server_fixture()
+    yield url
+    server.shutdown()
+    server.server_close()
+    batcher.stop()
+
+
+def test_server_device_is_allowed_for_shards_and_hides_cuda():
+    assert resolve_live_embed_device("server", shards=4) == "server"
+    assert resolve_live_embed_device("server", shards=1) == "server"
+    env = {"CUDA_VISIBLE_DEVICES": "0"}
+    apply_live_embed_env("server", env)
+    assert env["CUDA_VISIBLE_DEVICES"] == ""
+
+
+def test_prepare_server_mode_seeds_the_shared_embedder_without_loading_any_model(
+        fake_fastembed, embed_server):
+    from scripts.lme_embed_client import ServerEmbedder
+
+    emb = prepare_live_embedder("", "nomic-embed-text", 768, device="server",
+                                server_url=embed_server)
+    assert isinstance(emb, ServerEmbedder)
+    assert get_shared_embedder("", "nomic-embed-text", 768) is emb
+    assert fake_fastembed.calls == []  # no shard-side model, CPU or CUDA
+    assert asyncio.run(emb.embed_text("hello")) is not None
+
+
+def test_prepare_server_mode_fails_closed_when_the_server_is_down(fake_fastembed):
+    with pytest.raises(SystemExit, match="embed_server_unreachable"):
+        prepare_live_embedder("", "nomic-embed-text", 768, device="server",
+                              server_url="http://127.0.0.1:9", server_timeout_s=0.5)
+    assert fake_fastembed.calls == []
+
+
+def test_prepare_server_mode_requires_a_url(fake_fastembed):
+    with pytest.raises(SystemExit, match="--embed-server"):
+        prepare_live_embedder("", "nomic-embed-text", 768, device="server")
+
+
+def test_ingest_server_flags_and_validation(monkeypatch, tmp_path):
+    ingest = _load_ingest(monkeypatch, tmp_path, [])
+    ok = ingest.parse_args(["--shards", "4", "--shard-index", "0", "--embed-cache", "x",
+                            "--live-embed-device", "server",
+                            "--embed-server", "http://127.0.0.1:8791"])
+    ingest.validate_args(ok)
+    assert ok.live_memo_size == 20000 and ok.embed_server_fallback is None
+    assert ingest.effective_live_device(ok) == "server"
+    no_url = ingest.parse_args(["--shards", "2", "--shard-index", "0", "--embed-cache", "x",
+                                "--live-embed-device", "server"])
+    with pytest.raises(SystemExit, match="--embed-server"):
+        ingest.validate_args(no_url)
+    stray = ingest.parse_args(["--embed-server", "http://127.0.0.1:8791"])
+    with pytest.raises(SystemExit, match="server"):
+        ingest.validate_args(stray)
+    fb = ingest.parse_args(["--embed-server-fallback", "cpu"])
+    with pytest.raises(SystemExit, match="server"):
+        ingest.validate_args(fb)
+    remote = ingest.parse_args(["--live-embed-device", "server",
+                                "--embed-server", "http://10.0.0.5:8791"])
+    with pytest.raises(SystemExit, match="loopback"):
+        ingest.validate_args(remote)
+
+
+def test_build_provider_in_server_mode_keeps_cuda_hidden_and_loads_no_shard_model(
+        monkeypatch, tmp_path, fake_fastembed, embed_server):
+    ingest = _load_ingest(monkeypatch, tmp_path,
+                          ["--shards", "2", "--shard-index", "1", "--live-embed-device", "server"])
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+
+    class FakeProvider:
+        def __init__(self, config):
+            self.config = config
+
+    monkeypatch.setattr(ingest, "HybridAgeMemoryProvider", FakeProvider)
+    cfg = types.SimpleNamespace(embed_url="", embed_model="nomic-embed-text", embed_dim=768)
+    args = ingest.parse_args(["--shards", "2", "--shard-index", "1", "--embed-cache", "x",
+                              "--live-embed-device", "server", "--embed-server", embed_server])
+    provider = ingest.build_provider(cfg, args)
+    assert provider.config is cfg
+    assert fake_fastembed.calls == []
+
+
+def test_server_errors_during_a_question_fail_it_closed_with_a_reason_code(monkeypatch, tmp_path):
+    ingest = _load_ingest(monkeypatch, tmp_path, [])
+
+    class Inner:
+        def __init__(self):
+            self.errors = 0
+            self.unrecovered = None
+
+        def client_stats(self):
+            out = {"errors": self.errors}
+            if self.unrecovered is not None:
+                out["unrecovered_errors"] = self.unrecovered
+            return out
+
+    class Wrapper:
+        def __init__(self):
+            self.inner = Inner()
+
+    w = Wrapper()
+    before = ingest.server_error_count(w)
+    assert ingest.server_failure_reason(w, before) is None
+    w.inner.errors += 2
+    assert ingest.server_failure_reason(w, before) == "embed_server_error"
+    assert ingest.server_error_count(None) == 0
+    # a bare server client (no --embed-cache wrapper) is monitored too
+    assert ingest.server_error_count(w.inner) == 2
+    # an error the opt-in CPU fallback recovered does not fail the question
+    w.inner.unrecovered = 0
+    assert ingest.server_failure_reason(w, 0) is None
+    assert ingest.server_failure_reason(None, 0) is None
+
+
+def test_profile_records_server_latency_batches_memo_and_live_counts_by_kind(monkeypatch, tmp_path):
+    ingest = _load_ingest(monkeypatch, tmp_path, [])
+    from scripts.lme_ingest_tools import StageProfiler
+
+    class Inner:
+        def client_stats(self):
+            return {"url": "http://127.0.0.1:8791", "requests": 3, "texts": 9, "errors": 0,
+                    "failed_texts": 0, "fallback_embeds": 0, "fallback": "off",
+                    "latency_ms": {"mean": 12.0, "p50": 10.0, "p95": 30.0, "max": 31.0},
+                    "batch_texts": {"mean": 3.0, "p50": 3.0, "max": 5}}
+
+        def fetch_server_stats(self):
+            return {"model_calls": 2, "max_batch": 7}
+
+    class Wrapper:
+        inner = Inner()
+
+        def stats(self):
+            return {"hits": 5, "misses": 9, "live_failed": 0, "live_calls": 3,
+                    "live_by_kind": {"turn": 1, "noun_label": 5, "claim": 3},
+                    "memo": {"hits": 4, "misses": 9, "size": 9, "max_size": 20000,
+                             "evictions": 0}}
+
+    args = ingest.parse_args(["--profile", "--profile-arm", "T"])
+    dest = ingest.write_profile(args, StageProfiler(), landed_total=0, sync_commit="off",
+                                cache_embedder=Wrapper(), live_device="server", coverage=None)
+    report = json.loads(Path(dest).read_text())
+    assert report["live_embed_device"] == "server"
+    assert report["embed_server"]["client"]["latency_ms"]["p95"] == 30.0
+    assert report["embed_server"]["client"]["batch_texts"]["max"] == 5
+    assert report["embed_server"]["server"] == {"model_calls": 2, "max_batch": 7}
+    assert report["embed_cache"]["live_by_kind"] == {"turn": 1, "noun_label": 5, "claim": 3}
+    assert report["embed_cache"]["memo"]["hits"] == 4
+
+
+def test_runbook_arm_c3_order_and_flags():
+    book = (SCRIPTS.parent / "RUNBOOK.md").read_text()
+    c3 = book[book.index("## Arm C3"):]
+    for needle in ("lme_embed_server.py", "--device cuda", "--check", "--live-embed-device server",
+                   "--embed-server http://127.0.0.1:", "hermes_memory_eval_lmeprof_c3",
+                   "artifacts/prof-c3", "--profile-arm C3", "lme_embed_parity.py"):
+        assert needle in c3, needle
+    code = c3[c3.index("```bash"):]
+    assert code.index("--device cuda") < code.index("lme_embed_server.py") < code.index("--shards 4")
+    assert "never falls back" in book or "no silent fallback" in book
+
+
+def test_profile_reports_a_bare_server_client_when_there_is_no_cache(monkeypatch, tmp_path):
+    ingest = _load_ingest(monkeypatch, tmp_path, [])
+    from scripts.lme_ingest_tools import StageProfiler
+
+    class Bare:
+        def client_stats(self):
+            return {"errors": 0, "requests": 1}
+
+    args = ingest.parse_args(["--profile", "--profile-arm", "T"])
+    dest = ingest.write_profile(args, StageProfiler(), landed_total=0, sync_commit="off",
+                                cache_embedder=None, live_device="server", coverage=None,
+                                live_embedder=Bare())
+    report = json.loads(Path(dest).read_text())
+    assert report["embed_server"]["client"] == {"errors": 0, "requests": 1}
+    assert report["embed_cache"] == "off"
