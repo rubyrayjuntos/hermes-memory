@@ -5,12 +5,14 @@ This is a **destination**, not a status label and not a roadmap.
 **`v1.0.0` means "stable for a single local operator."** It is not a Production
 claim: the Production-only rows below (fleet deploys, auth on non-loopback
 ports, a human-judged golden set in CI) remain explicitly open after this tag.
-`v1.0.0` closes the MVP/Beta-shaped bar this file already describes for a
-single loopback operator; it does not change what Production requires.
+It is also not a claim that the MVP bar is Met. `OC-MVP-3` and `OC-MVP-4` stay
+Open in the table below; Beta entry still requires every MVP row to be Met.
+The tag does not change what Production requires.
 
-`pyproject.toml` `0.9.0` and README **Alpha, local trust** describe *where we are*.
-This file says what **done** means, on two independent tracks plus one
-**derived** seam (Observability & Control), at two bars.
+The package on this tree is `pyproject.toml` `1.0.1`. The README and the
+package classifier no longer say Alpha. This file says what **done** means,
+on two independent tracks plus one **derived** seam (Observability & Control),
+at two bars.
 
 When a change lands, name the row it closes (or say it is out of scope). Do not
 treat a trail of verified incident-fixes as arrival. A Met flip also needs
@@ -24,8 +26,8 @@ commit**, with its required evidence recorded here. User-facing rows require
 level-6 human-observed evidence and an artifact. Production-only rows may remain
 open; Beta is not a Production claim. A Beta cut uses a versioned GitHub Release
 whose tag, `pyproject.toml` version, and changelog entry agree, and whose install
-instructions pin that tag. The README and package classifier remain Alpha until
-this bar is met.
+instructions pin that tag. Removing the Alpha classifier does not meet this bar
+by itself.
 
 **Supersedes** the 2026-09-01 “v0.2 production-ready plugin” wording in
 `docs/plans/board.md` and `docs/plans/sprint-v02.md`. Those files are sprint
@@ -188,13 +190,18 @@ A local pytest pass is not a repository claim. A green PR is not a green `main`.
 - [#73](https://github.com/rubyrayjuntos/hermes-memory/issues/73) as an MVP row. Naming/hygiene only.
 
 
-## Disposable release-gate readiness (local only)
+## Disposable release-gate readiness
 
 `python scripts/release_gate.py` runs the non-integration suite, the CI Ruff
 scope plus the gate script, the declared mypy scope, and offline wheel build,
 metadata and provider-registration checks in copied source with generated
 `HOME`/Hermes home. It invokes no live lifecycle commands. Command status is
 reported; arbitrary child output is withheld to avoid publishing credentials.
+
+That static command is also the `release gate (static)` job in
+`.github/workflows/ci.yml` (pull requests, pushes to `main`, and `v*` tags;
+not the daily cron). The job does not pass `--live`. The live `--execute`
+path stays an operator command. No Open/Met row changes because the job exists.
 
 This supports review of `D-MVP-3` (test coverage) and `D-PROD-4` (packaging
 readiness); it does not replace merged CI evidence, version/tag work, or any
@@ -249,3 +256,4 @@ transcript (`DEFINITION_OF_DONE.md`). Remaining release blockers:
 | 1.3 | 2026-09-05 | 2026-11-14 | Claude | Add current install, dependency and memory-scope evidence and list remaining release blockers; no status changes. |
 | 1.4 | 2026-09-05 | 2026-11-14 | Claude | Note V16 outbox retry under `D-MVP-1`; record tag `v0.9.0` (matches `pyproject.toml` 0.9.0) under `D-PROD-4` and in the blocker list; point the installed pin at the bundled build's version file. No status changes. |
 | 1.5 | 2026-09-05 | 2026-11-27 | Claude | Add a note that `v1.0.0` means "stable for a single local operator," not a Production claim. No criteria status changes. |
+| 1.6 | 2026-09-05 | 2026-12-03 | Cursor Agent | Note that the static release gate also runs in Actions. No criteria status changes. |
