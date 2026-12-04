@@ -33,7 +33,9 @@ from typing import Dict, Iterator, List, Optional
 
 import asyncpg
 
-from .store import age_props, age_str, check_label, savepoint_name, validate_graph_name
+from .age_cypher import cypher_statement, edge_merge_body, vertex_merge_body
+from .store import savepoint_name, validate_graph_name
+from .write_outcome import note_graph_write_failed
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("hybrid_age.loadgen")
@@ -149,17 +151,19 @@ class LoadGen:
         sp = savepoint_name("lg_v", _stable_hash(name))
         await conn.execute(f"SAVEPOINT {sp}")
         try:
-            cypher = (
-                f"MERGE (v:{check_label('Entity')} {{name: {age_str(name)}}})\n"
-                f"SET v += {age_props({'source': SOURCE, 'kind': 'synthetic'})}\n"
-                f"RETURN id(v)"
+            body, params = vertex_merge_body(
+                "Entity",
+                "name",
+                name,
+                {"source": SOURCE, "kind": "synthetic"},
+                mode="plus",
             )
-            row = await conn.fetchrow(
-                f"SELECT * FROM cypher('{self.graph_name}', $$ {cypher} $$) AS (id agtype)"
-            )
+            sql, args = cypher_statement(self.graph_name, body, "id agtype", params)
+            row = await conn.fetchrow(sql, *args)
             await conn.execute(f"RELEASE SAVEPOINT {sp}")
             return int(str(row["id"]).strip('"'))
-        except Exception:
+        except Exception as exc:
+            note_graph_write_failed(exc)
             await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
             logger.warning("entity MERGE failed for %s", name, exc_info=True)
             return None
@@ -169,20 +173,17 @@ class LoadGen:
         sp = savepoint_name("lg_e", _stable_hash(source_chunk))
         await conn.execute(f"SAVEPOINT {sp}")
         try:
-            cypher = (
-                f"MATCH (a), (b) WHERE id(a) = {int(src)} AND id(b) = {int(dst)} "
-                f"MERGE (a)-[e:{check_label(label)}]->(b) "
-                f"SET e += {age_props({'source_chunk': source_chunk, 'source': SOURCE})} "
-                f"RETURN id(e)"
+            body, params = edge_merge_body(
+                label, src, dst, {"source_chunk": source_chunk, "source": SOURCE},
             )
-            row = await conn.fetchrow(
-                f"SELECT * FROM cypher('{self.graph_name}', $$ {cypher} $$) AS (id agtype)"
-            )
+            sql, args = cypher_statement(self.graph_name, body, "id agtype", params)
+            row = await conn.fetchrow(sql, *args)
             await conn.execute(f"RELEASE SAVEPOINT {sp}")
             return row is not None
-        except Exception:
+        except Exception as exc:
+            note_graph_write_failed(exc)
             await conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
-            logger.debug("edge MERGE failed %s->%s", src, dst, exc_info=True)
+            logger.warning("edge MERGE failed %s->%s", src, dst, exc_info=True)
             return False
 
     # -- main generation ------------------------------------------------------

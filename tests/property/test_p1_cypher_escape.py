@@ -3,8 +3,9 @@
 age_str output must contain no unescaped ``'`` or ``\\`` from the input, so
 arbitrary text can never break out of a Cypher string literal.
 
-C1 fix: untrusted text can close Cypher $$ quoting.  age_str escapes $ and
-cypher_dollar_quote / cypher_call pick a non-colliding $cyN$ tag.
+C1 fix: untrusted text can close Cypher $$ quoting. age_str leaves ``$``
+literal (AGE rejects ``\\$``). cypher_dollar_quote / cypher_call pick a
+non-colliding ``$cyN$`` tag. Graph writes bind text as an agtype parameter.
 """
 from __future__ import annotations
 
@@ -60,19 +61,43 @@ def test_p1_none_renders_null(value):
 # C1: dollar-quote injection — $$ and $tag$ cannot break outer SQL
 # ---------------------------------------------------------------------------
 
+def _odd_backslash_before_dollar(literal_body: str) -> bool:
+    """True when an odd backslash run sits immediately before ``$``.
+
+    That is the ``\\$`` escape AGE's agtype lexer rejects.
+    """
+    i = 0
+    n = len(literal_body)
+    while i < n:
+        if literal_body[i] != "\\":
+            i += 1
+            continue
+        run = 0
+        while i < n and literal_body[i] == "\\":
+            run += 1
+            i += 1
+        if i < n and literal_body[i] == "$" and run % 2 == 1:
+            return True
+    return False
+
+
 @settings(max_examples=300)
 @given(adversarial_text)
-def test_p1_age_str_escapes_dollar(payload):
-    """age_str must neutralise $ so raw $$ never appears in the literal."""
-    out = age_str(payload)
+def test_p1_age_str_dollar_stays_literal_and_quote_holds(payload):
+    """``$`` is not rewritten to ``\\$``. The outer dollar-quote tag still misses the body."""
     if payload is None:
         return
-    # if input contained $, output must escape it as \\$ and never contain raw $$
-    # (raw $$ inside a Cypher string would still close outer $$ quoting)
-    if "$" in str(payload):
-        body_inside = out[1:-1]  # strip outer quotes
-        # every $ is turned into \$; consecutive $$ would close outer $$ quoting
-        assert "$$" not in body_inside, f"$$ leaked for {payload!r} -> {out!r}"
+    literal = age_str(payload)
+    assert not _odd_backslash_before_dollar(literal[1:-1]), (
+        f"invalid \\\\$ escape for {payload!r} -> {literal!r}"
+    )
+    body = f"MATCH (n) WHERE n.name = {literal} RETURN n"
+    tag = _pick_cypher_dollar_tag(body)
+    assert tag not in body, f"tag {tag!r} collides with body for {payload!r}"
+    quoted = cypher_dollar_quote(body)
+    assert quoted == f"{tag}{body}{tag}"
+    if "$$" in body:
+        assert tag != "$$"
 
 
 @settings(max_examples=300)
@@ -113,6 +138,19 @@ def test_p1_raw_payload_cannot_close_dollar_quote(payload):
             assert tag != "$$"
 
 
+def test_age_str_keeps_plain_dollar_as_a_literal():
+    """AGE's string grammar rejects ``\\$``. A plain ``$`` must stay a dollar.
+
+    ``cypher_dollar_quote`` picks a non-colliding tag for the outer SQL
+    quote. Rewriting ``$`` to ``\\$`` inside the Cypher literal makes
+    ``cypher()`` raise InvalidEscapeSequenceError and the SAVEPOINT path
+    drops the vertex.
+    """
+    assert age_str("price is $40") == "'price is $40'"
+    assert age_str("$$") == "'$$'"
+    assert age_str("$HOME") == "'$HOME'"
+
+
 def test_p1_explicit_dollar_injection_vectors():
     """Deterministic vectors: $$ and $tag$ must not break outer SQL."""
     vectors = [
@@ -135,9 +173,10 @@ def test_p1_explicit_dollar_injection_vectors():
         sql = f"SELECT * FROM {cypher_call('hermes_knowledge', body)} AS (n agtype)"
         # sql must contain exactly one opening and one closing of the tag
         assert sql.count(tag) == 2
-        # age_str must have neutralised raw $$
-        if "$$" in payload:
-            assert "$$" not in age_str(payload)[1:-1]
+        # $$ may remain inside the Cypher literal. The tag picker, not a
+        # backslash-dollar escape, keeps it from closing the outer quote.
+        if "$$" in body:
+            assert tag != "$$"
         # raw payload direct quoting also safe
         raw_tag = _pick_cypher_dollar_tag(payload)
         assert raw_tag not in payload
