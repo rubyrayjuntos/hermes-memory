@@ -9,3 +9,12 @@
 /scripts/architect.py @rubyrayjuntos
 /.github/workflows/ @rubyrayjuntos
 /sql/migrations/ @rubyrayjuntos
+
+# Release metadata. A version bump or a gate change needs the owner.
+/CHANGELOG.md @rubyrayjuntos
+/pyproject.toml @rubyrayjuntos
+/scripts/release_check.py @rubyrayjuntos
+/scripts/release_gate.py @rubyrayjuntos
+/tests/test_release_wording.py @rubyrayjuntos
+/tests/test_release_check.py @rubyrayjuntos
+/.github/ISSUE_TEMPLATE/sprint-release-checklist.md @rubyrayjuntos
