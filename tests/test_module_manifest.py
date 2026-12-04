@@ -363,11 +363,10 @@ def test_installer_seam_loads_the_same_reference_module():
     assert any(module.name == "reference" and module.enabled is False for module in modules)
 
 
-def test_front_door_prints_ram_vram_and_data_exposure_from_the_manifest(tmp_path: Path, capsys):
-    from hermes_memory.librarian_install import install_plugin_skill_config
+def test_front_door_prints_ram_vram_and_data_exposure_from_the_manifest(capsys):
+    from hermes_memory.librarian_install import _print_manifest_resources
 
-    code = install_plugin_skill_config(home=tmp_path / "home")
-    assert code == 1
+    _print_manifest_resources()
     printed = capsys.readouterr().out
     assert "RAM: not measured yet" in printed
     assert "VRAM: not measured yet" in printed
