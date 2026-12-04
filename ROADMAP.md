@@ -189,7 +189,7 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 ### 1. Modular scaffolding and load manifest
 
-**Core. Sprint 1.** Status: Not started.
+**Core. Sprint 1.** Status: In review. Exit test `tests/test_module_manifest_acceptance.py` inserts 3 conversation rows on `manifest_module_eval` and asserts the count stays 3 after the flag is turned off and after `reference_note` is dropped (source: that test). Batched writes are not in this change.
 
 **Goal.** Fixed slots: on write, at retrieval, on rank, in the background. Each module has a flag that defaults off, and brings its own tables, migration, tests, and benchmark delta. The installer reads and writes one manifest: modules on, versions, migrations applied, dependency checks, a doctor/drift command, and secrets named only by env var. The manifest records embedder model and version. The module interface takes batched writes. Derived tables carry source turn ids so deletes propagate.
 

@@ -24,7 +24,7 @@ _spec.loader.exec_module(_build_info_module)
 build_info = _build_info_module.build_info
 PIN_FILE = _build_info_module.PIN_FILE
 BUNDLE = ROOT / "src" / "hermes_memory" / "_bundle"
-SOURCES = ("docker", "sql/migrations", "scripts/migrate.py", "skills/librarian-setup")
+SOURCES = ("docker", "sql/migrations", "scripts/migrate.py", "skills/librarian-setup", "modules")
 
 
 class build_py(_build_py):

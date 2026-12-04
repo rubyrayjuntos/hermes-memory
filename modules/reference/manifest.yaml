@@ -1,0 +1,36 @@
+name: reference
+slot: background
+enabled: false
+capability: reference-note
+memory_types:
+  - episodic
+dependencies: []
+resources:
+  ram: not measured yet
+  vram: not measured yet
+  cpu: not measured yet
+  disk: not measured yet
+external_inference:
+  uses: "no"
+  which: "none"
+data_exposure:
+  leaves_machine: none
+  notes: >
+    This module does not send text off the machine.
+    Bytes sent are not measured yet.
+lifecycle:
+  install: Copy modules/reference and leave enabled false.
+  migrate: sql/migrations/V25__reference_note.sql
+  disable: Set enabled to false. Stored conversations stay.
+  remove: Drop table reference_note only.
+evaluation:
+  results: ""
+  benefit: not measured yet
+  limits: A copyable fixture. It does not answer questions and it does not call a model.
+compatibility:
+  core: "1.0.2"
+  schema: V25
+provenance:
+  rule: Each reference_note row stores source_turn_id, the conversations.id it came from.
+  turn_id: source_turn_id
+table: reference_note

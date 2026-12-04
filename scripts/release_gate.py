@@ -96,6 +96,7 @@ REQUIRED_WHEEL_MEMBERS = (
     "hermes_memory/_bundle/sql/migrations/V1__vector_age.sql",
     "hermes_memory/_bundle/scripts/migrate.py",
     "hermes_memory/_bundle/skills/librarian-setup/SKILL.md",
+    "hermes_memory/_bundle/modules/reference/manifest.yaml",
 )
 
 
@@ -130,7 +131,7 @@ def _stage_source(repo: Path, destination: Path) -> None:
     # (explorer version, graph_extractor, Graph page).
     allowed = {
         "src", "tests", "scripts", "sql", "docs", ".github", "skills", "docker",
-        "ui", "legacy", "desktop-plugins",
+        "ui", "legacy", "desktop-plugins", "modules",
     }
     allowed |= {
         "pyproject.toml", "setup.py", "hermes_build_info.py", "README.md",

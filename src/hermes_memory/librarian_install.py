@@ -5,7 +5,8 @@ calls ``install_plugin_skill_config``. ``hermes-memory-uninstall`` removes
 that wiring and, unless ``--keep-db`` is set, the database volume.
 
 ``hermes-librarian-install`` and ``hermes-librarian-uninstall`` are aliases.
-Sprint 1 replaces ``load_manifest``. ``open_database`` still refuses to connect.
+``load_manifest`` reads ``modules/*/manifest.yaml``. ``open_database`` still
+refuses to connect.
 """
 
 from __future__ import annotations
@@ -82,20 +83,27 @@ class ManifestModule:
     enabled: bool = False
 
 
+class ModuleRecord(Protocol):
+    name: str
+    enabled: bool
+
+
 class ModuleManifest(Protocol):
-    def modules(self) -> tuple[ManifestModule, ...]: ...
+    def modules(self) -> tuple[ModuleRecord, ...]: ...
 
 
 class Sprint0Manifest:
-    """Empty manifest. Sprint 1 replaces ``load_manifest`` with the real loader."""
+    """Empty stand-in. ``load_manifest`` no longer returns this."""
 
     def modules(self) -> tuple[ManifestModule, ...]:
         return ()
 
 
-def load_manifest() -> Sprint0Manifest:
-    """Seam for the Sprint 1 manifest. Do not teach this function about modules."""
-    return Sprint0Manifest()
+def load_manifest(root: Path | None = None) -> ModuleManifest:
+    """Load ``modules/*/manifest.yaml``. An install with no module directory is empty."""
+    from hermes_memory.module_manifest import load_manifest as load_module_manifest
+
+    return load_module_manifest(root)
 
 
 INSTALL_OPTIONS: tuple[InstallOption, ...] = (
@@ -510,6 +518,15 @@ def _pinned_skill(distribution: Path | None) -> Path | None:
     return None
 
 
+def _print_manifest_resources() -> None:
+    """RAM, VRAM, and what leaves the machine, copied from each module manifest."""
+    from hermes_memory.module_manifest import load_manifest as load_module_manifest
+    from hermes_memory.module_manifest import render_resource_report
+
+    for module in load_module_manifest().modules():
+        print(render_resource_report(module), end="")
+
+
 def install_plugin_skill_config(
     *,
     home: Path,
@@ -523,6 +540,13 @@ def install_plugin_skill_config(
     not remove an existing ``hybrid_age`` block.
     """
     print(BANNER)
+    from hermes_memory.module_manifest import ManifestError
+
+    try:
+        _print_manifest_resources()
+    except ManifestError as exc:
+        print(f"Librarian: {exc}", file=sys.stderr)
+        return 2
     for key in ("skill", "external_dirs"):
         option = _option(key)
         print(render_option(option), end="")

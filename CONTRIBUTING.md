@@ -6,7 +6,7 @@ Thanks for your interest in contributing.
 
 The public plan is [`ROADMAP.md`](ROADMAP.md). The principles are [`PRINCIPLES.md`](PRINCIPLES.md). Read both, then the sprint table, and take an item that is not blocked. Open a pull request. The maintainer merges.
 
-The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). A module should be addable without editing the core. The loader that installs one is Sprint 1 and is not built yet. Build against the contract, and do not invent resource or data-exposure numbers the manifest does not declare.
+The extension contract is the [module manifest](docs/superpowers/specs/2026-12-04-module-manifest-contract.md). Copy [`modules/reference`](modules/reference/README.md) instead of editing the core. Every module has `enabled: false` until its own benchmark says otherwise. The loader refuses an unknown field. Do not invent resource or data-exposure numbers; write `not measured yet`. Module install and the doctor run only on a throwaway `*_eval` database. Ports 5450 and 5452 are refused.
 
 Design talk belongs in [GitHub Discussions](https://github.com/rubyrayjuntos/hermes-memory/discussions). Bugs and tasks belong in issues. That is the channel for now. RFCs come later, once there are contributors. There is no governance board. The [readiness rule](ROADMAP.md#readiness) says when this project actively invites module authors. Writing a doc or opening an issue is not that invitation.
 
@@ -17,7 +17,7 @@ Use the labels that already exist on the repository:
 
 [`ROADMAP.md`](ROADMAP.md) also recommends the names `good-first-issue` and `help-wanted`. Those hyphenated labels are not on the repository today. The labels that exist are `good first issue` and `help wanted`. Do not file a second roadmap. `ROADMAP.md` is on `main`.
 
-Sprint 1 adds the module-flag rules and the `*_eval` database rule to this page. Until that sprint, the rules in the sections below are the ones to follow.
+The module flag is `enabled` in the module manifest, default `false`. Tests that migrate a module use a throwaway `*_eval` database and do not connect to port 5450 or 5452. Owner-isolation is a separate Sprint 1 item.
 
 ## First contribution (external)
 
