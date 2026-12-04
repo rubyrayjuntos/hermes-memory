@@ -196,6 +196,16 @@ def main(argv=None, *, home=None, runner=subprocess.run) -> int:
                     print(f"Cleanup failed for {raw}: {type(exc).__name__}")
                     failed = True
 
+    try:
+        from hermes_memory.librarian_install import InstallError, remove_front_door
+        remove_front_door(home)
+    except InstallError as exc:
+        print(f"Librarian: {exc}")
+        failed = True
+    except OSError:
+        print("Librarian: front-door cleanup failed.")
+        failed = True
+
     # The gateway is a host-wide service; restarting it is the operator's call.
     # A running gateway keeps the removed plugin loaded until it restarts.
     print("Restart the Hermes gateway to unload the plugin: hermes gateway restart")
