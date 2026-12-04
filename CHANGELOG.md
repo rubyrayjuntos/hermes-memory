@@ -7,15 +7,18 @@ versioning follows [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- README is the v1.0.1 front door: the quickstart pins the `v1.0.1` tag, the feature list separates default / opt-in / experimental, and answering is described as vector retrieval with the graph off the prompt path. Roadmap and contributing are linked from the top. The tiered-injection tables moved to `docs/evals/README.md` with the same figures and the same JSON sources. `CONTRIBUTING.md` points at `ROADMAP.md` and at the existing `good first issue` / `help wanted` labels.
+- Uninstall commands are separate alternatives, with an explicit warning that `--force` without `--keep-db` deletes the database volume. The release note matches `.github/workflows/ci.yml` after #131: the `release` job attaches `dist/*.whl` and does not publish to a package index.
 - **Graph Explorer inside Hermes is experimental and off by default.** The
   sidebar page (`desktop-plugins/graph-explorer/`) loads a notice and does not
   embed `http://127.0.0.1:7890/api/librarian/explorer`. Hermes blocks that
   address on the `@url` accessor (`Blocked: URL targets a private or internal
   network address`). This change does not relax that guard. Opt in with
   `localStorage.setItem('hermes.graphExplorerExperimental', '1')`. The browser
-  inspector is unchanged.
+  inspector is unchanged. `GRAPH_EXPLORER_EXPERIMENTAL` stays false.
 
 ### Fixed
+- **#118 — graph text containing `$` is bound as an agtype map** instead of dollar-quoted interpolation. The issue is closed.
 - **Cold-start prefetch.** The first prefetch after `initialize` no longer spends `prefetch_timeout_s` (still 2s) on a cold ONNX embedder load or a first database touch. Init starts the embedder load alongside database setup, then warms one pool connection and one vector probe before returning. A timed-out prefetch is logged and counted (`prefetch_timeouts`, `last_prefetch_outcome="timeout"`) instead of looking like an empty recall. Warm-up timings are logged as `embed_s`, `db_s`, and `blocked_s`.
 
 ## [1.0.1] - 2026-11-28

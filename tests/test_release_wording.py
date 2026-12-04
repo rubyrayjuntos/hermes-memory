@@ -55,7 +55,7 @@ def test_release_criteria_does_not_call_current_tree_alpha_or_closed_mvp():
 
 def test_readme_names_the_ci_release_job_not_a_cd_workflow():
     guide = (_ROOT / "README.md").read_text()
-    guide = guide.split("## 🚀 Plugin User Guide", 1)[1].split("### Prerequisites", 1)[0]
+    guide = guide.split("## Quick start", 1)[1].split("### Prerequisites", 1)[0]
     assert "CD workflow" not in guide
     assert ".github/workflows/ci.yml" in guide
     assert "release" in guide

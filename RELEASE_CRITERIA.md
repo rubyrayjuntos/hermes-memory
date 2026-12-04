@@ -1,5 +1,7 @@
 # Release criteria — Hermes Librarian
 
+> The Open/Met table below is still the snapshot at `58e2662` (2026-09-08). Re-check a row before treating it as closed. The public plan is [`ROADMAP.md`](ROADMAP.md).
+
 This is a **destination**, not a status label and not a roadmap.
 
 **`v1.0.0` means "stable for a single local operator."** It is not a Production
