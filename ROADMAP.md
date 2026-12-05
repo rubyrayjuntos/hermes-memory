@@ -191,6 +191,17 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 **Status at v1.1.0 (2026-12-04).** S2 (release process, #144), the manifest and reference module (#146), the harness (#145), and owner isolation with onboarding (#143) are merged. S1's re-run is **not run**: the harness and `RUNBOOK.md` are in the repo, and the run needs Ray's Quadro T1000 and about 20 hours of ingest. It rides the next tag, and no accuracy or resource figure exists until its committed files do.
 
+**Update 2026-12-05: ingest done, mixed run.** The full 500-question C3 ingest on the T1000 finished:
+
+- **Questions:** 500/500, `failed_count` 0 on all four shards.
+- **Wall time:** `real=41889.71` s, about 11.6 h.
+- **Speed:** 690.2 to 697.8 ms per landed turn per shard.
+- **VRAM:** flat at 1107 MiB.
+
+The run is **mixed pre/post V25**. The V25 indexes (#152) were built concurrently at about question 96 to 100. Per-turn cost had climbed to as much as 1,934 ms/turn before that, and was about 161 to 163 ms/turn after. The numbers, their source files on Ray's machine, and the open items are in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25). Only summary numbers are committed; the profile JSONs are not.
+
+The 2 h ingest target is **not demonstrated**. A clean rerun with V25 from the first question is needed. Answering and judging are **not run**, and finished accuracy is still `not run`.
+
 <a id="sprint-1-work-order"></a>
 
 Decided 2026-12-04, after v1.0.2. Target stays **v1.1.0 on Tue 22 Dec 2026**. This section does not move that date. A fresh ingest is outside the agent-day formula. A metric this sprint does not collect is **not measured yet**. Horizon II is this sprint: the manifest, one copyable reference module, the harness, and onboarding. The roadmap item numbers below stay the summary-table numbers. The work order in front of them is what changed.
@@ -474,7 +485,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 **Goal.**
 
-- Write throughput. Ray describes ingest as DB-write bound at about 600 s per question. **No source file in this repo.** Confirm or replace it with a named profile log. Work is batched writes and `COPY`, plus async graph and embed writes, on item 1's batch interface.
+- Write throughput. Ray describes ingest as DB-write bound at about 600 s per question. **No source file in this repo.** Confirm or replace it with a named profile log. Update 2026-12-05: the full C3 profiles (on Ray's machine, summarised in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25)) show the cost is the per-turn graph write (`graph_flower`, about 633 to 640 of 685 to 693 ms/turn). Before V25, it grew with database size. Work is batched writes and `COPY`, plus async graph and embed writes, on item 1's batch interface.
 - Memory-poisoning guard. Extend `tests/test_prompt_injection_safety.py`. No spec yet; name the check in the PR.
 - Deletion and retention, with the owner-isolation test from item 4 still green.
 - Live re-embedding when `embed_model` changes. Item 1's manifest already records the version.
@@ -568,7 +579,8 @@ Ray decides these. Agents do not.
 ## Honesty log
 
 - Finished LongMemEval-S accuracy on all 500: `not run`.
-- Ingest seconds per question: `unknown` in-repo. Ray's ~600 s note is unsourced until a log is committed.
+- Ingest seconds per question: the ~600 s note is still unsourced. The full C3 run (2026-12-05) measured 41,762 to 41,882 s of question wall time per shard for 125 questions, about 334 to 335 s per question per shard with four shards in parallel. That run is mixed pre/post V25, so it is not a clean figure for either schema. The summary is in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25); the profile files stay on Ray's machine.
+- 2 h full-ingest target: **not demonstrated**. It needs a clean V25 rerun. The ~2.7 h-per-shard figure in the RUNBOOK is an estimate.
 - T1000 latencies: `not run`.
 - Dollar cost of a sweep arm or a live 30-question smoke: `unknown`.
 - Required checks: on 2026-12-04 Ray decided the seven CI job names are the protected set (`ruff + mypy`, `property tests (py3.11)`, `property tests (py3.12)`, `integration (pgvector service)`, `wheel (clean venv)`, `schema (fresh AGE)`, `release gate (static)`). This file did not re-read the GitHub settings page.
