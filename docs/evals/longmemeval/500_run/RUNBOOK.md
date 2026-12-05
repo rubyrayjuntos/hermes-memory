@@ -310,6 +310,162 @@ Send back: the `time` line, the printout above,
 and `embed_cache.memo` the LRU hits and misses. Drop the database afterwards
 with `DROP DATABASE hermes_memory_eval_lmeprof_c3;`.
 
+## Full C3 run, 2026-12-04 to 2026-12-05 (measured, mixed pre/post V25)
+
+This is the first full 500-question ingest with arm C3 (cache-first, four
+shards, one shared GPU embed server) on Ray's Quadro T1000 4 GB. **It is not a
+clean measurement of any one schema.** The V25 indexes were built
+`CONCURRENTLY` on the eval database while the run was going, at about
+question 96 to 100 of each shard's 125. Questions before that ran without
+V25, and questions after ran with it. The run's total wall time therefore
+says nothing about how long a clean V25 run would take.
+
+The source files sit on Ray's machine, not in the repo, because
+`artifacts/full-c3/` is outside the `artifacts/committed/` gitignore
+exception. Paths are relative to `docs/evals/longmemeval/500_run/`:
+
+- **P0 to P3:** `artifacts/full-c3/committed/ingest_profile_full-c3_shard{0,1,2,3}of4.json`.
+  These hold numbers and question ids only, with no turn text. They are not
+  committed; only the summary numbers below are.
+- **R0:** `artifacts/full-c3/committed/ingest_resource_log_shard0of4.json`
+- **S:** `artifacts/full-c3/embed_server.log`. The server's `final_stats` line.
+- **W:** `artifacts/full-c3/nvidia_smi_watch.csv` and `artifacts/full-c3/nvidia_smi_during.txt`
+- **T:** `artifacts/full-c3/ingest_started.txt` and `artifacts/full-c3/ingest_finished.txt`
+- **C:** `artifacts/full-c3/cache_build.log`, `cache_resume.log`, `cache_resume2.log`,
+  `cache_check.log`, `cache_check2.log`, and `artifacts/embed_cache/manifest.json`
+- **V:** `/tmp/v25/build.log`, `/tmp/v25/run.log`, `/tmp/v25/explain_before.txt`
+  and `/tmp/v25/explain_after.txt`. These are absolute paths on Ray's machine,
+  produced with `docs/ops/v25_indexes_concurrently.psql` and
+  `docs/ops/v25_explain_hot_path.psql`.
+- **Ray:** Ray's report on 2026-12-05. Used for numbers that have no file.
+
+### Cache build
+
+- **Wall time: 3 h 11 m 52 s (Ray).** That includes the OOM and the two
+  manual resumes. The log times agree. `cache_build.pid` is from 09:52 CST on
+  2026-12-04. The second resume started at 13:03:39 CST and took 34.76 s
+  (`TIME_CACHE_RESUME2`, C).
+- **Texts:** the cache holds 186,601 texts (`count`, C manifest).
+  `cache_check2.log` shows `unique_texts` 186,601, `covered` 186,601 and
+  `missing` 0 (C).
+- **OOM:** the first build stopped at 176,001 of 182,788 new texts with an
+  ONNX Runtime CUDA arena allocation failure. The failed request was 1,112,089,344
+  bytes (`cache_build.log`, C). The ~3.7 GB of VRAM in use at that point
+  comes from Ray; the log does not record it.
+- **Manual recovery:**
+  - The first resume embedded the remaining 5,605 texts in 1,251.93 s
+    (`TIME_CACHE_RESUME`).
+  - Four of those texts failed with a further CUDA allocation error
+    (`local embed failed`).
+  - The check then showed `missing` 4.
+  - The second resume embedded those 4, and the check showed `missing` 0 (C).
+  - Recovery is manual today. See the open items below.
+
+### Ingest
+
+Totals:
+
+- **Questions:** 500/500, 125/125 on each shard, exit 0 (Ray).
+  `failed_count` is 0 and `failed_questions` is empty in P0 to P3.
+- **Wall time:** `TIME_FULL_C3 real=41889.71` s, about 11.6 h (Ray). The
+  started and finished stamps agree: 2026-12-04 13:09:12 CST to 2026-12-05
+  00:47:22 CST, which is 41,890 s (T).
+- **VRAM:** flat at 1107 MiB.
+  - All 698 samples in W read 1107 MiB.
+  - `peak_vram` is 1107 in R0.
+  - The server is the only GPU process (1100 MiB, W).
+- **Peak RAM, shard 0:** 2,551,918,592 bytes (`peak_ram`, R0).
+- **Embed server:**
+  - Final stats: 142,636 requests, 262,445 texts, `failed_texts` 0 (S).
+  - Each shard's client saw `errors` 0, `failed_texts` 0 and
+    `fallback_embeds` 0 (P0 to P3).
+- **Cache coverage:** 100% on every shard, `missing` 0 (P0 to P3).
+
+Per shard (P0 to P3):
+
+| Shard | Landed turns | ms/landed turn | `failed_count` | Question wall (s) | `graph_flower` ms/turn | `turn_write_total` ms/turn |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 | 60,587 | 690.8 | 0 | 41,850.9 | 634.2 | 686.1 |
+| 1 | 59,850 | 697.8 | 0 | 41,762.1 | 640.4 | 692.7 |
+| 2 | 60,227 | 693.9 | 0 | 41,793.3 | 636.5 | 689.3 |
+| 3 | 60,678 | 690.2 | 0 | 41,882.4 | 632.9 | 685.4 |
+
+Almost all of the per-turn cost is the graph write (`graph_flower`). Embeds
+are cheap by comparison: `embed_batch` is about 10 ms/turn on shard 0 (P0).
+
+### Before and after V25 (mid-run)
+
+Per-question ms/turn comes from each profile's `questions` list (P0 to P3),
+in run order. Aggregates are seconds over landable turns.
+
+| Shard | q0–98 aggregate ms/turn | Peak ms/turn (question) | q101–124 aggregate ms/turn | q101–124 range |
+|---|---:|---:|---:|---:|
+| 0 | 819.8 | 1,866.2 (q97) | 161.6 | 144.8–172.1 |
+| 1 | 819.9 | 1,891.1 (q98) | 162.6 | 145.8–175.1 |
+| 2 | 815.8 | 1,919.5 (q99) | 161.0 | 143.7–174.4 |
+| 3 | 829.0 | 1,934.1 (q98) | 161.3 | 147.1–172.4 |
+
+- **Before V25,** ms/turn climbed with the size of the database. On every
+  shard it went from 71.6–75.4 at q0, to 259.6–276.0 at q10, 566.2–588.2 at
+  q50, and 1,517–1,934 for q90–98 (P0 to P3).
+- **After V25,** it fell to about 145–175 and stayed flat to q124 (P0 to P3).
+  Questions q99 and q100 straddle the build.
+- **Index build** (V):
+  - Started 00:12:40 CST and ended 00:13:19 CST on 2026-12-05.
+  - `build_wall_s` was 38.69.
+  - The invalid-index query returned 0 rows.
+- **Index count:** Ray reports 120 V25 indexes in place. `build.log` itself
+  shows 59 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` statements. For 36 of
+  them the index already existed (`NOTICE ... skipping`) (V).
+- **Read-only EXPLAIN ANALYZE timings** for the statements the per-turn edge
+  MERGE runs (V):
+
+| Query (as labelled in the psql script) | Before | After |
+|---|---:|---:|
+| Q1a: NEXT edge endpoints + existence check | 1,491.898 ms | 0.788 ms |
+| Q2: IN_SESSION edge endpoints + existence check | 856.798 ms | 0.422 ms |
+| Q3: Turn MERGE key lookup | 2.115 ms | 4.424 ms |
+| Q4: Session MERGE key lookup | 0.166 ms | 0.232 ms |
+
+### Lesson: 8 questions cannot predict scaling
+
+- **The 8-question profile looked fast.** C3 on the 8-question set ran 97.1
+  to 102.7 ms/turn (`artifacts/prof-c3/committed/ingest_profile_C3_shard*of4.json`
+  on Ray's machine).
+- **The full run did not stay there.** The first 8 questions of the full run
+  ran 145.1 to 146.6 ms/turn per shard (P0 to P3). Before V25, the cost then
+  grew more than 10× as the graph filled up.
+- **Why the small run missed it:** a small database hides sequential scans,
+  because a scan of a small table is cheap.
+- **What to do instead:** any future speed claim needs either a full run, or
+  a run long enough to show that ms/turn is flat against database size.
+
+### Target status
+
+- **The 2 h target is not demonstrated.** Only a clean full rerun with V25
+  in place from the first question can measure it.
+- **Estimate only, not a measurement:** the post-V25 window ran about
+  161–163 ms/turn on a database that was already about 80% full. At that
+  rate, about 60,000 turns per shard would take roughly 2.7 h per shard. The
+  estimate assumes the rate stays flat for the whole run, and nothing has
+  shown that yet.
+
+### Open items
+
+- **Unique text count:** the cache and the ingest-time checks count 186,601
+  unique texts (C, P0 to P3). Section 4a says 186,603, which was computed
+  earlier from the pinned dataset. This is not reconciled yet.
+- **Session MERGE:** Ray reports that the Session MERGE on `{name}` still
+  seq-scans. The read-only MATCH form in `explain_after.txt` (Q4) uses
+  `idx_session_props` and takes 0.232 ms (V). The scan therefore comes from
+  the MERGE statement form itself, and V does not reproduce it. This is not
+  measured yet.
+- **Edge endpoints in `src`:** a possible follow-up would label the edge
+  endpoints, so that AGE plans an index lookup without relying on the V25
+  expression index.
+- **Cache builder:** it should recover from a CUDA OOM on its own, by
+  lowering the batch size and retrying, instead of needing a manual resume.
+
 ## 4. Ingest on the Quadro T1000 (fast path)
 
 ### 4a. Build the embed cache once, on the GPU, in one process (required for sharded runs)

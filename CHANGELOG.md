@@ -9,6 +9,16 @@ versioning follows [SemVer](https://semver.org/).
 ### Fixed
 - **Per-turn writes slowed down as the graph grew (sequential scans).** Migration `V25__age_hot_path_indexes.sql` indexes what each turn write runs: an `id(v)` expression index on every AGE vertex label (the edge MERGE endpoint lookup, which read every row of `Turn` and `Session` per edge), `start_id` / `end_id` / `id` on every edge label (`NEXT`, `IN_SESSION` and `ABOUT` had none), a partial `durable_job (kind, attempts)` index for `job_claim`'s fail-out update, and `conversations (agent_identity, session_id, ts, id)`. It creates the runtime labels when missing and ANALYZEs every label table. `docs/ops/v25_explain_hot_path.psql` (read-only EXPLAIN) and `docs/ops/v25_indexes_concurrently.psql` (the same indexes with `CONCURRENTLY`, for an eval database only) are included. Speed-up on a full run: **not measured yet**.
 
+### Changed
+- **Docs: full C3 LongMemEval ingest results.** `docs/evals/longmemeval/500_run/RUNBOOK.md` gains a section with the measured numbers from the full 500-question C3 ingest on the T1000:
+  - 500/500 questions, `failed_count` 0 on all four shards.
+  - `real=41889.71` s, about 11.6 h.
+  - 690.2 to 697.8 ms per landed turn per shard.
+  - VRAM flat at 1107 MiB; embed server `failed_texts` 0.
+  - Cache build: 186,601 texts, plus the manual recovery from a CUDA OOM.
+
+  The run is mixed pre/post V25: the indexes were built concurrently at about question 96 to 100, and ms/turn fell from as much as 1,934 to about 161. The section also covers EXPLAIN timings before and after, why the 8-question profile could not predict scaling, and the open items. Every number cites its source file on Ray's machine. Only summary numbers are committed. `ROADMAP.md` records the run and says the 2 h ingest target is not demonstrated yet; it needs a clean V25 rerun.
+
 ## [1.1.0] - 2026-12-04
 
 Sprint 1 (Horizon II, the platform). Defaults for `retrieval_mode` (`vector`), `extract_mode` (`rules_only`), and `tiered_injection` (true) are unchanged, and `GRAPH_EXPLORER_EXPERIMENTAL` stays false. Every new module ships turned off: `enabled` defaults to false. **The LongMemEval-S 500 re-run on v1.0.2 has not been run** (it needs Ray's Quadro T1000 and about 20 hours of ingest). The harness and runbook are in this release; a finished accuracy score is **not run**, and every accessibility metric (peak RAM, peak VRAM, call counts) is **not measured yet**. The target date for v1.1.0 was Tue 22 Dec 2026. It is cut early because the three lanes were green and reviewed.
