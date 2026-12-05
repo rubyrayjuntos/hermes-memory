@@ -105,3 +105,30 @@ def test_container_name_allow_list(rehearsal):
     assert rehearsal.require_container("hermes_pg_schema") == "hermes_pg_schema"
     with pytest.raises(ValueError):
         rehearsal.require_container("-hermes_pg_schema")
+
+
+def test_hot_path_index_check_names_what_is_missing(rehearsal):
+    rows = [(schema, table, index)
+            for (schema, table), names in rehearsal.HOT_PATH_INDEXES.items() for index in names]
+    assert rehearsal.missing_hot_path_indexes(rows) == []
+    partial = [r for r in rows if r[2] not in ("idx_turn_vid", "idx_next_start")]
+    assert rehearsal.missing_hot_path_indexes(partial) == [
+        "hermes_knowledge.NEXT.idx_next_start", "hermes_knowledge.Turn.idx_turn_vid"]
+
+
+def test_hot_path_indexes_are_checked_after_from_zero_and_upgrade(rehearsal):
+    import inspect
+
+    assert "assert_hot_path_indexes(target)" in inspect.getsource(rehearsal.from_zero)
+    assert inspect.getsource(rehearsal.upgrade_rollback).count("assert_hot_path_indexes(target)") == 2
+
+
+def test_hot_path_list_matches_the_integration_test():
+    import importlib.util as iu
+
+    spec = iu.spec_from_file_location(
+        "hot_path_it", Path(__file__).parent / "integration" / "test_hot_path_indexes.py")
+    mod = iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rehearsal = load()
+    assert {k: set(v) for k, v in rehearsal.HOT_PATH_INDEXES.items()} == mod.HOT_INDEXES

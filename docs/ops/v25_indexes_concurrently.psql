@@ -1,0 +1,52 @@
+-- The V25 indexes built with CREATE INDEX CONCURRENTLY (no write lock), for an
+-- eval database that is in use. NEVER run against hermes_memory_installed
+-- (5452) or anything on 5450; production gets V25 through the normal
+-- backup + counts + confirm upgrade flow.
+--   psql "postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lme500_v102" \
+--        -f docs/ops/v25_indexes_concurrently.psql
+-- psql must be in autocommit mode (the default): CONCURRENTLY cannot run in a
+-- transaction block. Each statement is idempotent (IF NOT EXISTS). A build
+-- that fails leaves an INVALID index that IF NOT EXISTS would skip; the last
+-- query lists any, drop them with DROP INDEX CONCURRENTLY and re-run.
+-- Labels must already exist (they do on a database that has ingested turns).
+-- The migration itself still applies later and only records V25 + ANALYZEs.
+\set ON_ERROR_STOP on
+LOAD 'age';
+SET search_path = ag_catalog, "$user", public;
+SELECT graphid AS g FROM ag_catalog.ag_graph WHERE name = 'hermes_knowledge' \gset
+
+-- id(v) = X expression index on every vertex label (edge MERGE endpoints).
+SELECT format('CREATE INDEX CONCURRENTLY IF NOT EXISTS %I ON hermes_knowledge.%I USING BTREE '
+              '(ag_catalog.age_id(ag_catalog._agtype_build_vertex(id, '
+              'ag_catalog._label_name(%s::oid, id), properties)))',
+              'idx_' || lower(name) || '_vid', name, :g)
+  FROM ag_catalog.ag_label
+ WHERE graph = :g AND kind = 'v' AND name <> '_ag_label_vertex'
+ ORDER BY name \gexec
+
+-- start_id / end_id / id on every edge label (MERGE existence check).
+SELECT format('CREATE INDEX CONCURRENTLY IF NOT EXISTS %I ON hermes_knowledge.%I USING BTREE (%s)',
+              'idx_' || lower(l.name) || c.suffix, l.name, c.col)
+  FROM ag_catalog.ag_label l
+ CROSS JOIN (VALUES ('_start', 'start_id'), ('_end', 'end_id'), ('_id', 'id')) AS c(suffix, col)
+ WHERE l.graph = :g AND l.kind = 'e' AND l.name <> '_ag_label_edge'
+ ORDER BY l.name, c.suffix \gexec
+
+SET search_path = public;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_durable_job_live_attempts ON durable_job (kind, attempts)
+    WHERE status IN ('pending', 'leased', 'retryable');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_conversations_owner_session_ts
+    ON conversations (agent_identity, session_id, ts, id);
+
+-- Statistics for every label table (empty ones included) and the two tables.
+SELECT format('ANALYZE hermes_knowledge.%I', name)
+  FROM ag_catalog.ag_label
+ WHERE graph = :g AND name NOT IN ('_ag_label_vertex', '_ag_label_edge')
+ ORDER BY name \gexec
+ANALYZE durable_job;
+ANALYZE conversations;
+
+-- Must return no rows.
+SELECT n.nspname, c.relname AS invalid_index
+  FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE NOT i.indisvalid;

@@ -1,0 +1,41 @@
+-- Read-only EXPLAIN (ANALYZE, BUFFERS) of the per-turn hot lookups.
+-- Run before and after the V25 indexes:
+--   psql "postgres://hermes:${HERMES_PG_PASSWORD}@127.0.0.1:5453/hermes_memory_eval_lme500_v102" \
+--        -f docs/ops/v25_explain_hot_path.psql > explain_before.txt
+-- Nothing here writes: the edge MERGE is shown as plain EXPLAIN (not executed)
+-- and timed through its read-only MATCH equivalent.
+\set ON_ERROR_STOP on
+LOAD 'age';
+SET search_path = ag_catalog, "$user", public;
+
+-- Realistic parameters: the newest NEXT and IN_SESSION edges and their endpoints.
+SELECT start_id AS next_src, end_id AS next_dst FROM hermes_knowledge."NEXT" ORDER BY id DESC LIMIT 1 \gset
+SELECT start_id AS ins_turn, end_id AS ins_sess FROM hermes_knowledge."IN_SESSION" ORDER BY id DESC LIMIT 1 \gset
+SELECT properties::text::jsonb->>'name' AS turn_name FROM hermes_knowledge."Turn" WHERE id = :'next_dst'::graphid \gset
+SELECT properties::text::jsonb->>'name' AS sess_name FROM hermes_knowledge."Session" WHERE id = :'ins_sess'::graphid \gset
+SELECT owner AS job_owner FROM durable_job ORDER BY id DESC LIMIT 1 \gset
+SELECT agent_identity AS conv_owner, session_id AS conv_session FROM conversations ORDER BY id DESC LIMIT 1 \gset
+
+\echo '== Q1 edge MERGE NEXT: plan only (the statement merge_edges_batched sends)'
+SELECT format($f$EXPLAIN SELECT * FROM cypher('hermes_knowledge', $c$MATCH (a), (b) WHERE id(a) = %s AND id(b) = %s MERGE (a)-[e:NEXT]->(b) RETURN id(e)$c$) AS (id agtype)$f$,
+              :'next_src', :'next_dst') \gexec
+\echo '== Q1a same endpoints + existence check, read-only, timed'
+SELECT format($f$EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM cypher('hermes_knowledge', $c$MATCH (a), (b) WHERE id(a) = %s AND id(b) = %s OPTIONAL MATCH (a)-[e:NEXT]->(b) RETURN id(e)$c$) AS (id agtype)$f$,
+              :'next_src', :'next_dst') \gexec
+\echo '== Q2 edge IN_SESSION endpoints + existence check, read-only, timed'
+SELECT format($f$EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM cypher('hermes_knowledge', $c$MATCH (a), (b) WHERE id(a) = %s AND id(b) = %s OPTIONAL MATCH (a)-[e:IN_SESSION]->(b) RETURN id(e)$c$) AS (id agtype)$f$,
+              :'ins_turn', :'ins_sess') \gexec
+\echo '== Q3 Turn MERGE key lookup (MATCH form), timed'
+SELECT format($f$EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM cypher('hermes_knowledge', $c$MATCH (v:Turn {name: %s}) RETURN id(v)$c$) AS (id agtype)$f$,
+              quote_literal(:'turn_name')) \gexec
+\echo '== Q4 Session MERGE key lookup (MATCH form), timed'
+SELECT format($f$EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM cypher('hermes_knowledge', $c$MATCH (v:Session {name: %s}) RETURN id(v)$c$) AS (id agtype)$f$,
+              quote_literal(:'sess_name')) \gexec
+\echo '== Q5 job_claim fail-out predicate (SELECT form of the UPDATE), timed'
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM durable_job
+ WHERE kind = 'extract_rules' AND attempts >= 5
+   AND (status IN ('pending', 'retryable') OR (status = 'leased' AND lease_expires_at < now()));
+\echo '== Q6 store.previous_turn_before, timed'
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM conversations
+ WHERE agent_identity = :'conv_owner' AND session_id = :'conv_session'
+   AND ts < now() ORDER BY ts DESC, id DESC LIMIT 1;

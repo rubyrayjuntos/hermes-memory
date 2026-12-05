@@ -262,6 +262,44 @@ def assert_schema_objects(target: Target) -> None:
     print(f"PASS objects {target.database}: age, vector, hermes_knowledge, memory_entries, embed columns")
 
 
+# V25: indexes the per-turn write path needs (graph edge MERGE endpoints and
+# existence check, job_claim fail-out, conversation lookups).
+HOT_PATH_INDEXES: dict[tuple[str, str], frozenset[str]] = {
+    ("hermes_knowledge", "Turn"): frozenset({"idx_turn_vid", "idx_turn_props"}),
+    ("hermes_knowledge", "Session"): frozenset({"idx_session_vid", "idx_session_props"}),
+    ("hermes_knowledge", "Concept"): frozenset({"idx_concept_vid"}),
+    ("hermes_knowledge", "NEXT"): frozenset({"idx_next_start", "idx_next_end", "idx_next_id"}),
+    ("hermes_knowledge", "IN_SESSION"): frozenset(
+        {"idx_in_session_start", "idx_in_session_end", "idx_in_session_id"}),
+    ("hermes_knowledge", "ABOUT"): frozenset({"idx_about_start", "idx_about_end", "idx_about_id"}),
+    ("public", "durable_job"): frozenset({"idx_durable_job_live_attempts"}),
+    ("public", "conversations"): frozenset({"idx_conversations_owner_session_ts"}),
+}
+
+
+def missing_hot_path_indexes(rows) -> list[str]:
+    """rows: (schemaname, tablename, indexname). Returns 'schema.table.index' not found."""
+    have: dict[tuple[str, str], set[str]] = {}
+    for schema, table, index in rows:
+        have.setdefault((str(schema), str(table)), set()).add(str(index))
+    return sorted(
+        f"{schema}.{table}.{index}"
+        for (schema, table), wanted in HOT_PATH_INDEXES.items()
+        for index in wanted - have.get((schema, table), set())
+    )
+
+
+def assert_hot_path_indexes(target: Target) -> None:
+    psycopg, _sql = _psycopg()
+    with psycopg.connect(target.dsn, autocommit=True) as conn:
+        rows = conn.execute("SELECT schemaname, tablename, indexname FROM pg_indexes").fetchall()
+    missing = missing_hot_path_indexes(rows)
+    if missing:
+        raise RuntimeError(f"hot-path indexes missing: {missing}")
+    count = sum(len(v) for v in HOT_PATH_INDEXES.values())
+    print(f"PASS hot-path indexes {target.database}: {count} present")
+
+
 def run_migrate(script: Path, migrations: Path, target: Target) -> None:
     env = os.environ.copy()
     env["HYBRID_AGE_DSN"] = target.dsn
@@ -334,6 +372,7 @@ def from_zero(target: Target, repo: Path) -> None:
     if missing:
         raise RuntimeError(f"from-zero head check missing {missing}")
     assert_schema_objects(target)
+    assert_hot_path_indexes(target)
     run_migrate(script, migrations, target)
     again = fetch_versions(target)
     if again != applied:
@@ -379,6 +418,7 @@ def upgrade_rollback(target: Target, repo: Path, tag: str, container: str) -> No
             raise RuntimeError("current head check failed after upgrade")
         if list(prev_guard.missing_versions(upgraded, prev_guard.list_expected_versions(previous_dir))):
             raise RuntimeError("previous head check failed on the upgraded database")
+        assert_hot_path_indexes(target)
         newly = sorted(set(upgraded) - set(previous_versions), key=version_key)
         print(
             f"PASS upgrade previous={len(previous_versions)} current={len(upgraded)}"
@@ -404,6 +444,7 @@ def upgrade_rollback(target: Target, repo: Path, tag: str, container: str) -> No
         again = fetch_versions(target)
         if again != upgraded:
             raise RuntimeError("re-upgrade history does not match the first upgrade")
+        assert_hot_path_indexes(target)
         elapsed = time.perf_counter() - started
         print(f"PASS re-upgrade history={len(again)} schema_upgrade_rollback_seconds={elapsed:.1f}")
     finally:
