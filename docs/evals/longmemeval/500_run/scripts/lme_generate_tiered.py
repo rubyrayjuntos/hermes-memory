@@ -72,7 +72,9 @@ from scripts.eval_sweep_arms import (  # noqa: E402
     apply_arm,
     arm_namespace,
     claims_gate,
+    config_record_from_cfg,
     extract_injected_turn_ids,
+    skip_filename,
 )
 
 from hermes_memory.config import load_config  # noqa: E402
@@ -216,13 +218,14 @@ def _generate(args, namespace: str) -> None:
                 print(f"ARM {args.arm} {reason}", flush=True)
                 write_harness_json(
                     {"arm": args.arm, "reason": reason, "claim_rows": claim_rows},
-                    lme_paths.ARTIFACT_DIR / "committed" / f"sweep_skip_{args.arm}.json",
+                    lme_paths.ARTIFACT_DIR / "committed" / skip_filename(namespace),
                 )
                 return
         print(f"arm {args.arm}: {arm.config_record(full_span_cap=cfg.full_span_cap, pointer_cap=cfg.pointer_cap)}",
               flush=True)
     memory_calls = count_memory_llm_calls(cfg, lambda: None)
     cfg.tiered_injection = tiered_on
+    run_config = config_record_from_cfg(cfg)  # what prefetch will actually use
     provider = HybridAgeMemoryProvider(config=cfg)
     provider.config.queue_maxsize = 4096
     provider.config.tiered_injection = tiered_on
@@ -309,10 +312,9 @@ def _generate(args, namespace: str) -> None:
             "spans_injected": len(turn_ids),
             "sessions_injected": len(session_ids_hit),
         }
+        row["arm_config"] = run_config
         if arm:
             row["arm"] = args.arm
-            row["arm_config"] = arm.config_record(
-                full_span_cap=int(cfg.full_span_cap), pointer_cap=int(cfg.pointer_cap))
             if claim_rows is not None:
                 row["claim_rows"] = claim_rows
         append_trace(namespace, row)

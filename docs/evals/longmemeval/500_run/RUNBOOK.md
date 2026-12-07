@@ -794,7 +794,7 @@ Run these only after the `tiered_on` baseline above is generated and judged in t
 | `tiered_off` | `tiered_injection` false | The existing condition: `lme_generate_tiered.py --condition tiered_off`. |
 | `vector_k_24`, `vector_k_48` | `vector_k` | |
 | `cap_2000`, `cap_4000` | injection cap | Raises `INJECTION_HARD_CAP` inside the harness process only; `src/` is unchanged. `full_span_cap` 4 and `pointer_cap` 15 stay at their defaults, so a larger cap may not fill; the summary records both. |
-| `hybrid` | `retrieval_mode` hybrid | Skipped and recorded in `committed/sweep_skip_hybrid.json` when the database has 0 claims rows. The claims row count is recorded on every row. |
+| `hybrid` | `retrieval_mode` hybrid | Skipped and recorded in `committed/sweep_skip_sweep_hybrid.json` when the database has 0 claims rows. The claims row count is recorded on every row. |
 | `combined_k48` | `vector_k` 48, cap 1080, tiered on | Lexical arm is off: the lexical spec has not landed. |
 
 Not in this set: `min_similarity` 0.55 (ROADMAP: a later labelled arm), neighbors none or quantity rows (not a ROADMAP fixed arm), and the query-time extraction arm.
@@ -824,6 +824,8 @@ PYTHONPATH=src python3 -m scripts.eval_sweep_arms summarize \
 ```
 
 Per arm the report has: questions run and judged, answer and judge tokens, answer and judge cost (`not measured yet` unless every row carried one), prefetch p50/p95, embed latency (`not measured yet`), gold-session coverage (questions whose gold sessions were all injected), mean session and turn recall, mean spans and sessions injected, and accuracy overall and by question type. Dollar estimates before running are in `plan` and come from `dryrun_20q_final_report.json`; they are estimates.
+
+Every trace row records the configuration it actually ran (`arm_config`, including `full_span_cap` and `pointer_cap`), and the report prints that record. It flags `config_consistent: false` when rows differ and `config_differs_from_arm` when the recorded factors do not match the arm. For a `--cpu-only` sweep, add `--cpu-only` to `summarize` so it reads the `__cpu` traces and judgments.
 
 A winning arm is a recommendation. No default in `src/` changes from this report.
 

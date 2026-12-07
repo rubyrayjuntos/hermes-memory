@@ -19,12 +19,15 @@ from scripts.eval_sweep_arms import (
     build_arm_summary,
     build_sweep_report,
     claims_gate,
+    config_record_from_cfg,
+    cpu_namespace,
     estimate_arm_cost,
     extract_injected_turn_ids,
     install_injection_cap,
     main,
     max_tokens_for_cap,
     percentile,
+    skip_filename,
 )
 
 from hermes_memory import tokens as real_tokens
@@ -341,3 +344,84 @@ def test_summarize_reads_traces_and_writes_a_report_from_fixture_files(tmp_path)
     assert rep["arms"][0]["accuracy"]["overall"] == 1.0
     assert rep["arms"][1]["accuracy"]["overall"] == 0.0
     assert rep["defaults_changed"] is False
+
+
+def test_config_record_from_cfg_reads_the_live_config_including_span_caps():
+    cfg = _cfg()
+    cfg.full_span_cap = 7
+    cfg.pointer_cap = 3
+    rec = config_record_from_cfg(cfg)
+    assert rec["vector_k"] == 12 and rec["injection_cap"] == 1080
+    assert rec["full_span_cap"] == 7 and rec["pointer_cap"] == 3
+    restore = apply_arm(cfg, SWEEP_ARMS["cap_4000"])
+    try:
+        assert config_record_from_cfg(cfg)["injection_cap"] == 4000
+    finally:
+        restore()
+
+
+def test_summary_reports_the_recorded_config_not_fresh_defaults():
+    rec = SWEEP_ARMS["vector_k_24"].config_record(full_span_cap=9, pointer_cap=2)
+    traces = [_trace("q1", arm_config=rec), _trace("q2", arm_config=rec)]
+    out = build_arm_summary("vector_k_24", SWEEP_ARMS["vector_k_24"], traces, [],
+                            full_span_cap=4, pointer_cap=15)
+    assert out["config"]["full_span_cap"] == 9 and out["config"]["pointer_cap"] == 2
+    assert out["config_source"] == "recorded in the traces"
+    assert "config_consistent" not in out
+    assert "config_differs_from_arm" not in out
+
+
+def test_summary_flags_inconsistent_and_mismatched_recorded_configs():
+    arm = SWEEP_ARMS["vector_k_24"]
+    good = arm.config_record(full_span_cap=4, pointer_cap=15)
+    other = dict(good, pointer_cap=5)
+    out = build_arm_summary("vector_k_24", arm, [_trace("q1", arm_config=good),
+                            _trace("q2", arm_config=other)], [], full_span_cap=4, pointer_cap=15)
+    assert out["config_consistent"] is False
+    assert len(out["config_variants"]) == 2
+    wrong = dict(good, vector_k=48)
+    out2 = build_arm_summary("vector_k_24", arm, [_trace("q1", arm_config=wrong)], [],
+                             full_span_cap=4, pointer_cap=15)
+    assert out2["config_differs_from_arm"] == ["vector_k"]
+
+
+def test_summary_without_recorded_config_says_intended():
+    out = build_arm_summary("hybrid", SWEEP_ARMS["hybrid"], [_trace("q1")], [],
+                            full_span_cap=4, pointer_cap=15)
+    assert out["config_source"].startswith("intended")
+
+
+def test_cpu_namespace_and_skip_filename():
+    assert cpu_namespace("sweep_hybrid") == "sweep_hybrid__cpu"
+    assert skip_filename("sweep_hybrid__cpu") == "sweep_skip_sweep_hybrid__cpu.json"
+
+
+def test_summarize_cpu_only_reads_only_the_cpu_namespaces(tmp_path):
+    tdir, jdir = tmp_path / "lme_traces", tmp_path / "lme_judged"
+    tdir.mkdir()
+    jdir.mkdir()
+    # GPU run says correct, CPU run says wrong; --cpu-only must report the CPU one.
+    for ns, ok in (("tiered_on", True), ("tiered_on__cpu", False),
+                   ("sweep_hybrid", True), ("sweep_hybrid__cpu", False)):
+        (tdir / f"{ns}.jsonl").write_text(json.dumps(_trace("q1")) + "\n")
+        (jdir / f"{ns}.jsonl").write_text(json.dumps(_judge("q1", "multi-session", ok)) + "\n")
+    out = tmp_path / "cpu.json"
+    assert main(["summarize", "--artifact-dir", str(tmp_path), "--arms", "hybrid",
+                 "--out", str(out), "--cpu-only"]) == 0
+    rep = json.loads(out.read_text())
+    assert rep["cpu_only"] is True
+    assert [a["accuracy"]["overall"] for a in rep["arms"]] == [0.0, 0.0]
+    assert [a["namespace"] for a in rep["arms"]] == ["tiered_on__cpu", "sweep_hybrid__cpu"]
+
+
+def test_summarize_reports_a_skipped_hybrid_arm_from_its_skip_file(tmp_path):
+    (tmp_path / "committed").mkdir()
+    (tmp_path / "committed" / skip_filename("sweep_hybrid")).write_text(
+        json.dumps({"arm": "hybrid", "reason": "skipped: 0 claims rows", "claim_rows": 0})
+    )
+    out = tmp_path / "r.json"
+    assert main(["summarize", "--artifact-dir", str(tmp_path), "--arms", "hybrid",
+                 "--out", str(out)]) == 0
+    rep = json.loads(out.read_text())
+    assert rep["arms"][-1] == {"arm": "hybrid", "namespace": "sweep_hybrid",
+                               "skipped": "skipped: 0 claims rows", "claim_rows": 0}

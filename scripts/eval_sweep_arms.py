@@ -122,6 +122,35 @@ def arm_namespace(name: str) -> str:
     return f"sweep_{name}"
 
 
+def cpu_namespace(namespace: str) -> str:
+    """The CPU-only run of any namespace (same rule as ``completion_namespace``)."""
+    return f"{namespace}__cpu"
+
+
+def skip_filename(namespace: str) -> str:
+    return f"sweep_skip_{namespace}.json"
+
+
+def config_record_from_cfg(cfg, tokens_module=None) -> dict:
+    """The configuration a run actually used, read from the live config.
+
+    Called after the baseline, the arm and the tiered flag are all applied (and
+    after any cap install), so the record is what ``prefetch`` saw.
+    """
+    tok = tokens_module or _tokens_module()
+    return {
+        "vector_k": int(cfg.vector_k),
+        "injection_cap": int(tok.injection_token_cap(cfg.max_tokens)),
+        "retrieval_mode": str(cfg.retrieval_mode),
+        "tiered_injection": bool(cfg.tiered_injection),
+        "min_similarity": float(cfg.min_similarity),
+        "full_span_cap": int(cfg.full_span_cap),
+        "pointer_cap": int(cfg.pointer_cap),
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": False,
+    }
+
+
 def _tokens_module():
     from hermes_memory import tokens
 
@@ -234,9 +263,31 @@ def _mean(vals):
     return sum(vals) / len(vals) if vals else NOT_MEASURED
 
 
-def build_arm_summary(name, arm: Arm, traces, judged, *, full_span_cap: int, pointer_cap: int) -> dict:
+def build_arm_summary(
+    name, arm: Arm, traces, judged, *, full_span_cap: int, pointer_cap: int, namespace: str | None = None
+) -> dict:
     """Per-arm summary. Reads only ids, numbers and labels; never turn text."""
-    cfg = arm.config_record(full_span_cap=full_span_cap, pointer_cap=pointer_cap)
+    intended = arm.config_record(full_span_cap=full_span_cap, pointer_cap=pointer_cap)
+    recorded = []
+    for row in traces:
+        rec = row.get("arm_config")
+        if isinstance(rec, dict) and rec not in recorded:
+            recorded.append(rec)
+    if not recorded:
+        cfg, cfg_source = intended, "intended (the traces carry no recorded configuration)"
+    else:
+        cfg, cfg_source = dict(recorded[0]), "recorded in the traces"
+    cfg_flags = {}
+    if len(recorded) > 1:
+        cfg_flags["config_consistent"] = False
+        cfg_flags["config_variants"] = recorded
+    if recorded:
+        mismatch = sorted(
+            k for k in ("vector_k", "injection_cap", "retrieval_mode", "tiered_injection", "min_similarity")
+            if cfg.get(k) != intended.get(k)
+        )
+        if mismatch:
+            cfg_flags["config_differs_from_arm"] = mismatch
     claim_rows = next((r["claim_rows"] for r in traces if _is_num(r.get("claim_rows"))), None)
     if claim_rows is not None:
         cfg["claim_rows"] = claim_rows
@@ -258,8 +309,10 @@ def build_arm_summary(name, arm: Arm, traces, judged, *, full_span_cap: int, poi
     return {
         "arm": name,
         "description": arm.description,
-        "namespace": arm.namespace if name in SWEEP_ARMS else name,
+        "namespace": namespace or (arm.namespace if name in SWEEP_ARMS else name),
         "config": cfg,
+        "config_source": cfg_source,
+        **cfg_flags,
         "questions_run": len(traces),
         "questions_judged": len(judged),
         "complete": bool(traces) and len(judged) == len(traces),
@@ -311,6 +364,7 @@ def build_sweep_report(*, arms, meta: dict) -> dict:
             "One factor at a time from the tiered_on baseline. A winning arm is a "
             "recommendation for Ray; no default in src/ is changed by this report."
         ),
+        "cpu_only": bool(meta.get("cpu_only", False)),
         "arms": list(arms),
     }
 
@@ -321,8 +375,8 @@ def _load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def _skip_entry(artifact_dir: Path, name: str):
-    path = artifact_dir / "committed" / f"sweep_skip_{name}.json"
+def _skip_entry(artifact_dir: Path, namespace: str):
+    path = artifact_dir / "committed" / skip_filename(namespace)
     if path.is_file():
         return json.loads(path.read_text())
     return None
@@ -337,6 +391,8 @@ def _parser() -> argparse.ArgumentParser:
     summ.add_argument("--artifact-dir", required=True)
     summ.add_argument("--arms", nargs="*", choices=ARM_ORDER, default=ARM_ORDER)
     summ.add_argument("--out", required=True)
+    summ.add_argument("--cpu-only", action="store_true",
+                      help="summarize the __cpu namespaces written by --cpu-only runs")
     summ.add_argument("--git-sha", default=NOT_MEASURED)
     summ.add_argument("--answer-model", default=NOT_MEASURED)
     summ.add_argument("--judge-model", default=NOT_MEASURED)
@@ -376,30 +432,37 @@ def main(argv=None) -> int:
     trace_dir, judge_dir = root / "lme_traces", root / "lme_judged"
     full_cap, ptr_cap = _span_caps()
     summaries = []
-    for ns, label in BASELINE_NAMESPACES.items():
-        if ns != "tiered_on" and not (trace_dir / f"{ns}.jsonl").is_file():
+    def ns_of(base: str) -> str:
+        return cpu_namespace(base) if args.cpu_only else base
+
+    for base_ns, label in BASELINE_NAMESPACES.items():
+        ns = ns_of(base_ns)
+        if base_ns != "tiered_on" and not (trace_dir / f"{ns}.jsonl").is_file():
             continue
-        arm = BASELINE_ARM if ns == "tiered_on" else TIERED_OFF_ARM
+        arm = BASELINE_ARM if base_ns == "tiered_on" else TIERED_OFF_ARM
         summaries.append(build_arm_summary(
             label, arm, _load_jsonl(trace_dir / f"{ns}.jsonl"),
             _load_jsonl(judge_dir / f"{ns}.jsonl"),
-            full_span_cap=full_cap, pointer_cap=ptr_cap,
+            full_span_cap=full_cap, pointer_cap=ptr_cap, namespace=ns,
         ))
     for name in args.arms:
         arm = SWEEP_ARMS[name]
-        skip = _skip_entry(root, name)
-        if skip and not (trace_dir / f"{arm.namespace}.jsonl").is_file():
-            summaries.append({"arm": name, "skipped": skip.get("reason", "skipped"),
+        ns = ns_of(arm.namespace)
+        skip = _skip_entry(root, ns)
+        if skip and not (trace_dir / f"{ns}.jsonl").is_file():
+            summaries.append({"arm": name, "namespace": ns,
+                              "skipped": skip.get("reason", "skipped"),
                               "claim_rows": skip.get("claim_rows", NOT_MEASURED)})
             continue
         summaries.append(build_arm_summary(
-            name, arm, _load_jsonl(trace_dir / f"{arm.namespace}.jsonl"),
-            _load_jsonl(judge_dir / f"{arm.namespace}.jsonl"),
-            full_span_cap=full_cap, pointer_cap=ptr_cap,
+            name, arm, _load_jsonl(trace_dir / f"{ns}.jsonl"),
+            _load_jsonl(judge_dir / f"{ns}.jsonl"),
+            full_span_cap=full_cap, pointer_cap=ptr_cap, namespace=ns,
         ))
     report = build_sweep_report(arms=summaries, meta={
         "git_sha": args.git_sha, "answer_model": args.answer_model,
         "judge_model": args.judge_model, "machine": args.machine,
+        "cpu_only": bool(args.cpu_only),
     })
     write_harness_json(report, args.out)
     return 0
