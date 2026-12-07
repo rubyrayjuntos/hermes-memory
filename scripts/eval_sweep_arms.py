@@ -118,6 +118,40 @@ SWEEP_ARMS: dict[str, Arm] = {
 ARM_ORDER = list(SWEEP_ARMS)
 
 
+DEFAULT_JUDGE_MODEL = "openai/gpt-4o-2024-08-06"  # official LongMemEval judge; headline baseline
+SWEEP_JUDGE_MODEL = "openai/gpt-4o-mini"  # cheaper judge for the sweep arms only
+JUDGE_MODEL_ENV = "LME_JUDGE_MODEL"
+
+
+def resolve_judge_model(flag: str | None, env) -> str:
+    """--judge-model, else LME_JUDGE_MODEL, else the official gpt-4o judge."""
+    if flag and str(flag).strip():
+        return str(flag).strip()
+    from_env = str(env.get(JUDGE_MODEL_ENV) or "").strip()
+    return from_env or DEFAULT_JUDGE_MODEL
+
+
+def judge_model_slug(model: str) -> str:
+    tail = model.split("/", 1)[1] if "/" in model else model
+    return re.sub(r"[^a-z0-9]+", "-", tail.lower()).strip("-")
+
+
+def judge_output_namespace(namespace: str, model: str) -> str:
+    """Judged-file namespace. The default judge keeps the old file name; any other
+    judge gets ``__judge-<slug>`` so skip-if-done and the summary never mix judges."""
+    if model == DEFAULT_JUDGE_MODEL:
+        return namespace
+    return f"{namespace}__judge-{judge_model_slug(model)}"
+
+
+def answer_failure_fields(result: dict) -> dict:
+    """Trace-row fields for an answer call that came back empty on every attempt."""
+    if not result.get("empty_reply"):
+        return {}
+    attempts = result.get("attempts", NOT_MEASURED)
+    return {"answer_failed": True, "answer_error": f"empty_reply_after_{attempts}_attempts"}
+
+
 def arm_namespace(name: str) -> str:
     return f"sweep_{name}"
 
@@ -297,14 +331,30 @@ def build_arm_summary(
         r["spans_injected"] if _is_num(r.get("spans_injected")) else len(r.get("injected_turn_ids") or [])
         for r in traces
     ]
+    # An answer that came back empty on every attempt is a failed answer: it is
+    # scored wrong whatever a judge wrote, and it is counted in ``answer_failed``.
+    failed_ids = {r.get("question_id") for r in traces if r.get("answer_failed")}
+
+    def _correct(row) -> bool:
+        return bool(row.get("label_correct")) and row.get("question_id") not in failed_ids
+
+    judged_ids = {r.get("question_id") for r in judged}
+    unjudged_failed = [
+        {"question_id": r.get("question_id"), "question_type": r.get("question_type") or "unknown",
+         "label_correct": False}
+        for r in traces
+        if r.get("answer_failed") and r.get("question_id") not in judged_ids
+    ]
+    scored = list(judged) + unjudged_failed
     by_type: dict[str, dict] = {}
-    for row in judged:
+    for row in scored:
         slot = by_type.setdefault(row.get("question_type") or "unknown", {"n": 0, "correct": 0})
         slot["n"] += 1
-        slot["correct"] += 1 if row.get("label_correct") else 0
+        slot["correct"] += 1 if _correct(row) else 0
     for slot in by_type.values():
         slot["accuracy"] = slot["correct"] / slot["n"]
-    correct = sum(1 for r in judged if r.get("label_correct"))
+    correct = sum(1 for r in scored if _correct(r))
+    judge_models = sorted({str(r["judge_model"]) for r in judged if r.get("judge_model")})
     latencies = [r["lookup_latency_s"] for r in traces if _is_num(r.get("lookup_latency_s"))]
     return {
         "arm": name,
@@ -315,6 +365,8 @@ def build_arm_summary(
         **cfg_flags,
         "questions_run": len(traces),
         "questions_judged": len(judged),
+        "answer_failed": len(failed_ids),
+        "judge_models": judge_models,
         "complete": bool(traces) and len(judged) == len(traces),
         "answer_tokens": {
             "in": _sum_numeric(traces, "prompt_tokens"),
@@ -344,7 +396,7 @@ def build_arm_summary(
             "mean_tokens_est": _mean([r.get("injected_tokens_est") for r in traces]),
         },
         "accuracy": {
-            "overall": (correct / len(judged)) if judged else NOT_MEASURED,
+            "overall": (correct / len(scored)) if scored else NOT_MEASURED,
             "by_question_type": by_type,
         },
         "model_calls_at_extraction": 0,
@@ -396,6 +448,14 @@ def _parser() -> argparse.ArgumentParser:
     summ.add_argument("--git-sha", default=NOT_MEASURED)
     summ.add_argument("--answer-model", default=NOT_MEASURED)
     summ.add_argument("--judge-model", default=NOT_MEASURED)
+    summ.add_argument("--judge-file-model", default=None,
+                      help="read the sweep arms' judged files written by this judge model (a "
+                           "non-default judge writes <namespace>__judge-<slug>.jsonl). "
+                           "Default: the official judge's files")
+    summ.add_argument("--baseline-judge-file-model", default=None,
+                      help="same, for the baseline / tiered_off rows only. Default: the "
+                           "official judge's files, so a sweep judged by a cheap judge can sit "
+                           "beside the gpt-4o baseline")
     summ.add_argument("--machine", default=NOT_MEASURED)
     return parser
 
@@ -432,6 +492,15 @@ def main(argv=None) -> int:
     trace_dir, judge_dir = root / "lme_traces", root / "lme_judged"
     full_cap, ptr_cap = _span_caps()
     summaries = []
+    arm_judge_model = args.judge_file_model or DEFAULT_JUDGE_MODEL
+    baseline_judge_model = args.baseline_judge_file_model or DEFAULT_JUDGE_MODEL
+
+    def judged_name(ns: str, model: str) -> str:
+        return f"{judge_output_namespace(ns, model)}.jsonl"
+
+    def read_judged(ns: str, model: str) -> list[dict]:
+        return _load_jsonl(judge_dir / judged_name(ns, model))
+
     def ns_of(base: str) -> str:
         return cpu_namespace(base) if args.cpu_only else base
 
@@ -442,7 +511,7 @@ def main(argv=None) -> int:
         arm = BASELINE_ARM if base_ns == "tiered_on" else TIERED_OFF_ARM
         summaries.append(build_arm_summary(
             label, arm, _load_jsonl(trace_dir / f"{ns}.jsonl"),
-            _load_jsonl(judge_dir / f"{ns}.jsonl"),
+            read_judged(ns, baseline_judge_model),
             full_span_cap=full_cap, pointer_cap=ptr_cap, namespace=ns,
         ))
     for name in args.arms:
@@ -456,9 +525,14 @@ def main(argv=None) -> int:
             continue
         summaries.append(build_arm_summary(
             name, arm, _load_jsonl(trace_dir / f"{ns}.jsonl"),
-            _load_jsonl(judge_dir / f"{ns}.jsonl"),
+            read_judged(ns, arm_judge_model),
             full_span_cap=full_cap, pointer_cap=ptr_cap, namespace=ns,
         ))
+    baseline_labels = set(BASELINE_NAMESPACES.values())
+    for entry in summaries:
+        if "namespace" in entry and "skipped" not in entry:
+            model = baseline_judge_model if entry["arm"] in baseline_labels else arm_judge_model
+            entry["judge_file"] = judged_name(entry["namespace"], model)
     report = build_sweep_report(arms=summaries, meta={
         "git_sha": args.git_sha, "answer_model": args.answer_model,
         "judge_model": args.judge_model, "machine": args.machine,

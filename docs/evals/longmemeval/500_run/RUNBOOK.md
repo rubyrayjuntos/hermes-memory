@@ -825,6 +825,26 @@ PYTHONPATH=src python3 -m scripts.eval_sweep_arms summarize \
 
 Per arm the report has: questions run and judged, answer and judge tokens, answer and judge cost (`not measured yet` unless every row carried one), prefetch p50/p95, embed latency (`not measured yet`), gold-session coverage (questions whose gold sessions were all injected), mean session and turn recall, mean spans and sessions injected, and accuracy overall and by question type. Dollar estimates before running are in `plan` and come from `dryrun_20q_final_report.json`; they are estimates.
 
+### 5c. Empty answer replies and the judge model
+
+**Empty replies.** On 2026-12-07 the baseline answer step crashed three times on the same question with `'NoneType' object has no attribute 'strip'`: the answer model returned HTTP 200 with `content: null`. `call_openrouter` now reads the reply safely. It retries an empty reply (`null`, `""`, whitespace, no choices) within the same bounded attempt count (5). If every attempt is empty it returns `content=""` with `empty_reply=True` instead of raising. The generator then writes the trace row with `hypothesis: ""`, `answer_failed: true` and `answer_error: "empty_reply_after_<n>_attempts"`, and the run continues. The judge spends no call on such a row and writes a judged row with `label_correct: false`, `answer_failed: true` and `judge_verdict_raw: "not judged: answer failed"`. The summary counts these in `answer_failed` and scores them wrong, even if they were never judged. Transport and HTTP errors still raise after the retries, as before. The recorded `cost_usd` of a call is the sum of the costs the API reported over its attempts.
+
+**Judge model.** `lme_judge.py --judge-model <id>` or the env var `LME_JUDGE_MODEL` selects the judge. The flag wins over the env var. The default is `openai/gpt-4o-2024-08-06`, the official judge, which stays the headline baseline judge. Each judged row records `judge_model`. With the default judge the judged file keeps its old name, `lme_judged/<namespace>.jsonl`. Any other judge writes `lme_judged/<namespace>__judge-<slug>.jsonl` (for example `sweep_hybrid__judge-gpt-4o-mini.jsonl`), with its own ledger and committed file, so skip-if-done never mixes judges.
+
+Sweeps use the cheaper judge by default: `openai/gpt-4o-mini`. To judge one arm with it:
+
+```bash
+python3 scripts/lme_judge.py --arm vector_k_24 --judge-model openai/gpt-4o-mini
+```
+
+`summarize` reads the official judge's files for every row unless told otherwise. `--judge-file-model <id>` selects the sweep arms' judged files, and `--baseline-judge-file-model <id>` selects the baseline and `tiered_off` rows. So a sweep judged by gpt-4o-mini can sit in one report beside the gpt-4o baseline. Each arm entry in the report names its `judge_file` and lists the `judge_models` seen in the rows. A sweep judged by gpt-4o-mini is not comparable with the gpt-4o baseline. To compare, re-judge the baseline traces with the same cheap judge into its own file:
+
+```bash
+python3 scripts/lme_judge.py --condition tiered_on --judge-model openai/gpt-4o-mini
+PYTHONPATH=src python3 -m scripts.eval_sweep_arms summarize --artifact-dir "$LME_ARTIFACT_DIR" \
+  --judge-file-model openai/gpt-4o-mini --out docs/evals/longmemeval/sprint3_sweeps_mini_judge.json
+```
+
 Every trace row records the configuration it actually ran (`arm_config`, including `full_span_cap` and `pointer_cap`), and the report prints that record. It flags `config_consistent: false` when rows differ and `config_differs_from_arm` when the recorded factors do not match the arm. For a `--cpu-only` sweep, add `--cpu-only` to `summarize` so it reads the `__cpu` traces and judgments.
 
 A winning arm is a recommendation. No default in `src/` changes from this report.

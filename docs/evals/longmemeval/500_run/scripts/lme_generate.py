@@ -45,6 +45,7 @@ from lme_openrouter_client import (  # noqa: E402
 )
 from scripts.eval_answer_only import NOT_MEASURED, reported_cost  # noqa: E402
 from scripts.eval_rerun import ResourceSampler, wrap_phase  # noqa: E402
+from scripts.eval_sweep_arms import answer_failure_fields  # noqa: E402
 
 DATASET_PATH = lme_paths.dataset_path()
 SUBSET_50_PATH = lme_paths.SUBSET_50_PATH
@@ -120,6 +121,7 @@ def run_no_memory(ledger: Ledger, question_ids: list[str] | None, dataset_by_id:
             "completion_tokens": result["completion_tokens"], "latency_s": result["elapsed_s"],
             "cost_usd": cost,
         }
+        row.update(answer_failure_fields(result))
         append_trace("no_memory", row)
         print(f"  {qid}: {result['prompt_tokens']}pt/{result['completion_tokens']}ct "
               f"cost={cost} (ledger total ${ledger.total_usd:.4f})", flush=True)
@@ -150,6 +152,7 @@ def run_full_context(ledger: Ledger, subset_ids: list[str], dataset_by_id: dict,
             "completion_tokens": result["completion_tokens"], "latency_s": result["elapsed_s"],
             "cost_usd": cost,
         }
+        row.update(answer_failure_fields(result))
         append_trace("full_context", row)
         print(f"  {qid}: {result['prompt_tokens']}pt/{result['completion_tokens']}ct "
               f"cost={cost} (ledger total ${ledger.total_usd:.4f})", flush=True)

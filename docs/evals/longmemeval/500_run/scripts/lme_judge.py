@@ -23,7 +23,6 @@ if str(lme_paths.REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(lme_paths.REPO_ROOT))
 
 from lme_openrouter_client import (  # noqa: E402
-    JUDGE_MODEL,
     Ledger,
     SpendCapHit,
     call_openrouter,
@@ -40,6 +39,8 @@ from scripts.eval_sweep_arms import (  # noqa: E402
     ARM_ORDER,
     JUDGE_CAP_USD_DEFAULT,
     arm_namespace,
+    judge_output_namespace,
+    resolve_judge_model,
 )
 
 DATASET_PATH = lme_paths.dataset_path()
@@ -72,13 +73,25 @@ def get_anscheck_prompt(task, question, answer, response, abstention=False):
     return prompt
 
 
+def _write_judgment(out_path: Path, row: dict, judgments: list, cond: str) -> None:
+    judgments.append({
+        "question_id": row["question_id"],
+        "condition": cond,
+        "question_type": row["question_type"],
+        "label_correct": row["label_correct"],
+        "cost_usd": row["cost_usd"],
+    })
+    with open(out_path, "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
 def load_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def main():
+def parse_args(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--condition",
@@ -88,9 +101,18 @@ def main():
     ap.add_argument("--judge-cap-usd", type=float, default=JUDGE_CAP_USD_DEFAULT,
                     help="spend cap for this arm's own judge ledger (ignored for --condition)")
     ap.add_argument("--cpu-only", action="store_true")
-    args = ap.parse_args()
+    ap.add_argument("--judge-model", default=None,
+                    help="OpenRouter judge model id. Default: LME_JUDGE_MODEL, else "
+                         "openai/gpt-4o-2024-08-06 (official judge). Any other model writes "
+                         "lme_judged/<namespace>__judge-<slug>.jsonl")
+    return ap.parse_args(argv)
+
+
+def main():
+    args = parse_args()
     if bool(args.condition) == bool(args.arm):
-        ap.error("give exactly one of --condition or --arm")
+        raise SystemExit("give exactly one of --condition or --arm")
+    judge_model = resolve_judge_model(args.judge_model, os.environ)
     if args.arm:
         namespace = arm_namespace(args.arm)
         if args.cpu_only:
@@ -98,8 +120,10 @@ def main():
     else:
         namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
 
+    judged_namespace = judge_output_namespace(namespace, judge_model)
+
     def _run() -> None:
-        _judge(args, namespace)
+        _judge(args, namespace, judged_namespace, judge_model)
 
     wrap_phase(
         "judge",
@@ -107,24 +131,25 @@ def main():
         sampler=ResourceSampler(),
         machine=os.environ.get("LME_MACHINE"),
         cpu_only=args.cpu_only,
-        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"judge_resource_log_{namespace}.json",
+        log_path=lme_paths.ARTIFACT_DIR / "committed" / f"judge_resource_log_{judged_namespace}.json",
         env=os.environ,
     )
 
 
-def _judge(args, namespace: str) -> None:
+def _judge(args, namespace: str, judged_namespace: str, judge_model: str) -> None:
 
     dataset = json.load(open(DATASET_PATH))
     qid2q = {q["question_id"]: q for q in dataset}
 
     hyp_path = TRACE_DIR / f"{namespace}.jsonl"
     hypotheses = load_jsonl(hyp_path)
-    out_path = JUDGE_DIR / f"{namespace}.jsonl"
+    out_path = JUDGE_DIR / f"{judged_namespace}.jsonl"
+    print(f"judge model: {judge_model}; judged file: {out_path.name}", flush=True)
     already = {r["question_id"] for r in load_jsonl(out_path)}
 
     cond = args.arm or args.condition
-    if args.arm:
-        ledger = Ledger(f"judge_{namespace}", cap_usd=float(args.judge_cap_usd))
+    if args.arm or judged_namespace != namespace:
+        ledger = Ledger(f"judge_{judged_namespace}", cap_usd=float(args.judge_cap_usd))
     else:
         ledger_name = "judge__cpu" if args.cpu_only else "judge"
         ledger = Ledger(ledger_name, cap_usd=3.0)  # small separate cap; judge calls are tiny
@@ -140,6 +165,22 @@ def _judge(args, namespace: str) -> None:
             continue
         qtype = q["question_type"]
         abstention = qid.endswith("_abs")
+        if entry.get("answer_failed"):
+            # The answer model returned nothing on every attempt. Spend no judge
+            # call; record the question as wrong and marked failed.
+            row = {
+                "question_id": qid, "condition": cond, "question_type": qtype,
+                "abstention": abstention, "judge_model": judge_model,
+                "judge_verdict_raw": "not judged: answer failed",
+                "label_correct": False, "answer_failed": True,
+                "answer_error": entry.get("answer_error", "empty_reply"),
+                "prompt_tokens": 0, "completion_tokens": 0, "latency_s": 0.0,
+                "cost_usd": 0.0,
+            }
+            _write_judgment(out_path, row, judgments, cond)
+            n_done += 1
+            print(f"  {qid} [{qtype}]: False (answer failed, no judge call)", flush=True)
+            continue
         prompt = get_anscheck_prompt(qtype, q["question"], q["answer"], entry["hypothesis"],
                                       abstention=abstention)
         est_cost = estimate_judge_usd(len(prompt))
@@ -148,28 +189,20 @@ def _judge(args, namespace: str) -> None:
         except SpendCapHit as e:
             print(f"SPEND CAP HIT, stopping cleanly: {e}")
             break
-        result = call_openrouter(JUDGE_MODEL, prompt, max_tokens=10)
+        result = call_openrouter(judge_model, prompt, max_tokens=10)
         cost = reported_cost(result)
         ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": cond})
         label = "yes" in result["content"].lower()
         row = {
             "question_id": qid, "condition": cond, "question_type": qtype,
-            "abstention": abstention, "judge_model": JUDGE_MODEL,
+            "abstention": abstention, "judge_model": judge_model,
             "judge_verdict_raw": result["content"], "label_correct": label,
             "prompt_tokens": result["prompt_tokens"],
             "completion_tokens": result["completion_tokens"],
             "latency_s": result["elapsed_s"],
             "cost_usd": cost,
         }
-        judgments.append({
-            "question_id": qid,
-            "condition": cond,
-            "question_type": qtype,
-            "label_correct": label,
-            "cost_usd": cost,
-        })
-        with open(out_path, "a") as f:
-            f.write(json.dumps(row) + "\n")
+        _write_judgment(out_path, row, judgments, cond)
         n_done += 1
         print(f"  {qid} [{qtype}{'/_abs' if abstention else ''}]: {label} "
               f"(ledger ${ledger.total_usd:.4f})", flush=True)
@@ -178,8 +211,8 @@ def _judge(args, namespace: str) -> None:
         write_committed(
             lme_paths.ARTIFACT_DIR,
             "judgments",
-            {"condition": namespace, "judgments": judgments},
-            namespace=namespace,
+            {"condition": judged_namespace, "judgments": judgments},
+            namespace=judged_namespace,
             merge_key="question_id",
         )
     print(f"Judged {n_done} new entries for {args.condition} "

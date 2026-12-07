@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import re
 import statistics
 import time
@@ -123,7 +122,6 @@ async def run_case(
     import asyncpg
 
     from hermes_memory.config import HybridAgeConfig
-    from hermes_memory.extract_model_client import OpenAIChatModelExtractor
     from hermes_memory.provider import HybridAgeMemoryProvider
     from hermes_memory.turn_filter import _noise_reason
 

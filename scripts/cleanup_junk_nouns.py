@@ -27,7 +27,6 @@ from hermes_memory.extract_nouns import is_junk_fragment_label  # noqa: E402
 from hermes_memory.graph_api import _load_dotenv_files  # noqa: E402
 from hermes_memory.schema_guard import UNPASSPORTED_TURNS_SQL  # noqa: E402
 
-
 LIVE_DBS = frozenset({"hermes_memory", "hermes_memory_installed"})
 
 
