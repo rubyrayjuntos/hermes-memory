@@ -200,7 +200,18 @@ Optional sprints are 8, 9, 10, and 11. Skipping one starts the next sprint the f
 
 The run is **mixed pre/post V25**. The V25 indexes (#152) were built concurrently at about question 96 to 100. Per-turn cost had climbed to as much as 1,934 ms/turn before that, and was about 161 to 163 ms/turn after. The numbers, their source files on Ray's machine, and the open items are in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25). Only summary numbers are committed; the profile JSONs are not.
 
-The 2 h ingest target is **not demonstrated**. A clean rerun with V25 from the first question is needed. Answering and judging are **not run**, and finished accuracy is still `not run`.
+The 2 h ingest target was **not demonstrated** by that mixed run.
+
+**Update 2026-12-07: clean V25 ingest is the timing baseline.** A fresh eval database `hermes_memory_eval_lme500_v25` was migrated to V25, then a full 500-question C3 ingest ran with those indexes in place from the first question:
+
+- **Questions:** 500/500, `failed_count` 0, shards exit 0.
+- **Wall time:** `TIME_FULL_C3_V25 real=7402.552` s, about 2 h 3 m (started 2026-12-05 20:05:38 CST, finished 22:09:01 CST).
+- **Speed:** 121.6 to 122.6 ms per landed turn per shard. `graph_flower` is 65.12 to 65.91 ms/turn, down from 632.9 to 640.4 on the mixed run.
+- **VRAM:** 1107 MiB. Embed server `failed_texts` 0. Database size after ingest: 8,858 MB.
+
+That wall time is about 5.7× shorter than the mixed run (`real=41889.71` s). Ray accepted the ~2 h 3 m result as the ingest timing baseline; timing work is settled for now. The numbers and source paths are in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#clean-v25-full-c3-run-2026-12-05-ingest-baseline). Only summary numbers are committed; the profile JSONs stay on Ray's machine.
+
+Answering, judging, and finished accuracy against this V25 ingest are **not run**. QA/accuracy is **not measured yet**.
 
 <a id="sprint-1-work-order"></a>
 
@@ -485,7 +496,7 @@ The curator is last in this sprint. It runs in GPU idle time, never on the promp
 
 **Goal.**
 
-- Write throughput. Ray describes ingest as DB-write bound at about 600 s per question. **No source file in this repo.** Confirm or replace it with a named profile log. Update 2026-12-05: the full C3 profiles (on Ray's machine, summarised in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25)) show the cost is the per-turn graph write (`graph_flower`, about 633 to 640 of 685 to 693 ms/turn). Before V25, it grew with database size. Work is batched writes and `COPY`, plus async graph and embed writes, on item 1's batch interface.
+- Write throughput. Ray describes ingest as DB-write bound at about 600 s per question. **No source file in this repo.** Confirm or replace it with a named profile log. Update 2026-12-05: the full C3 profiles (on Ray's machine, summarised in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25)) show the cost is the per-turn graph write (`graph_flower`, about 633 to 640 of 685 to 693 ms/turn). Before V25, it grew with database size. Update 2026-12-07: the clean V25 baseline (summarised in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#clean-v25-full-c3-run-2026-12-05-ingest-baseline)) measured `graph_flower` at 65.12 to 65.91 of 121.6 to 122.6 ms/turn. Per-question ms/turn still grows with database size (first-eight mean 79.5–82.9, last-eight mean 160.5–162.4). Work is batched writes and `COPY`, plus async graph and embed writes, on item 1's batch interface.
 - Memory-poisoning guard. Extend `tests/test_prompt_injection_safety.py`. No spec yet; name the check in the PR.
 - Deletion and retention, with the owner-isolation test from item 4 still green.
 - Live re-embedding when `embed_model` changes. Item 1's manifest already records the version.
@@ -579,8 +590,8 @@ Ray decides these. Agents do not.
 ## Honesty log
 
 - Finished LongMemEval-S accuracy on all 500: `not run`.
-- Ingest seconds per question: the ~600 s note is still unsourced. The full C3 run (2026-12-05) measured 41,762 to 41,882 s of question wall time per shard for 125 questions, about 334 to 335 s per question per shard with four shards in parallel. That run is mixed pre/post V25, so it is not a clean figure for either schema. The summary is in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25); the profile files stay on Ray's machine.
-- 2 h full-ingest target: **not demonstrated**. It needs a clean V25 rerun. The ~2.7 h-per-shard figure in the RUNBOOK is an estimate.
+- Ingest seconds per question: the ~600 s note is still unsourced. The clean V25 full C3 run (2026-12-05, baseline) measured 7,327.879 to 7,394.915 s of question wall time per shard for 125 questions, about 58.6 to 59.2 s per question per shard with four shards in parallel, and `TIME_FULL_C3_V25 real=7402.552` s overall (~2 h 3 m). The mixed pre/post-V25 run the same day measured 41,762 to 41,882 s of question wall time per shard (~334 to 335 s per question) and is not the baseline. Summaries are in [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#clean-v25-full-c3-run-2026-12-05-ingest-baseline) and [RUNBOOK](docs/evals/longmemeval/500_run/RUNBOOK.md#full-c3-run-2026-12-04-to-2026-12-05-measured-mixed-prepost-v25); the profile files stay on Ray's machine.
+- 2 h full-ingest target: **met**, accepted by Ray on 2026-12-07. The clean V25 run finished in `real=7402.552` s (~2 h 3 m). Timing work is settled for now. QA and accuracy on that ingest are **not measured yet**.
 - T1000 latencies: `not run`.
 - Dollar cost of a sweep arm or a live 30-question smoke: `unknown`.
 - Required checks: on 2026-12-04 Ray decided the seven CI job names are the protected set (`ruff + mypy`, `property tests (py3.11)`, `property tests (py3.12)`, `integration (pgvector service)`, `wheel (clean venv)`, `schema (fresh AGE)`, `release gate (static)`). This file did not re-read the GitHub settings page.
