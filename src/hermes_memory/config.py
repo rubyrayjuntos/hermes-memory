@@ -543,10 +543,10 @@ CONFIG_SCHEMA_FIELDS = [
     },
     {
         "key": "tiered_injection",
-        "description": "Spec 8: full/pointer/closing-count tiers plus memory_get/memory_search tools. Off until Gate G8.",
+        "description": "Spec 8: full/pointer/closing-count tiers plus memory_get/memory_search tools. On by default since Gate G8 passed (2026-11-25).",
         "secret": False,
         "required": False,
-        "default": False,
+        "default": True,
         "type": "boolean",
     },
     {

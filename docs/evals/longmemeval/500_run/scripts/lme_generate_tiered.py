@@ -56,6 +56,7 @@ from scripts.eval_answer_only import (  # noqa: E402
     read_applied_versions,
     read_landing_counts,
     reported_cost,
+    write_harness_json,  # noqa: E402
 )
 from scripts.eval_rerun import (  # noqa: E402
     ResourceSampler,
@@ -63,6 +64,15 @@ from scripts.eval_rerun import (  # noqa: E402
     publish_retrieval_trace,
     wrap_phase,
     write_committed,
+)
+from scripts.eval_sweep_arms import (  # noqa: E402
+    ANSWER_CAP_USD_DEFAULT,
+    ARM_ORDER,
+    SWEEP_ARMS,
+    apply_arm,
+    arm_namespace,
+    claims_gate,
+    extract_injected_turn_ids,
 )
 
 from hermes_memory.config import load_config  # noqa: E402
@@ -115,14 +125,38 @@ def _turn_summary(turn_id: int, content: str) -> str:
     return f"turn {turn_id}, {len(content or '')} characters"
 
 
+def _count_claims(dsn: str) -> int:
+    """Read-only count of claims rows, for the hybrid arm's gate and its record."""
+    import psycopg
+
+    try:
+        with psycopg.connect(dsn) as conn:
+            return int(conn.execute("SELECT count(*) FROM claims").fetchone()[0])
+    except Exception as exc:
+        raise SystemExit("refusing: could not count claims rows") from exc
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--condition", required=True, choices=["tiered_off", "tiered_on"])
+    ap.add_argument("--condition", choices=["tiered_off", "tiered_on"])
+    ap.add_argument("--arm", choices=ARM_ORDER,
+                    help="Sprint 3 fixed sweep arm (one factor from the tiered_on baseline); "
+                         "use instead of --condition")
+    ap.add_argument("--answer-cap-usd", type=float, default=ANSWER_CAP_USD_DEFAULT,
+                    help="spend cap for this arm's own ledger; the cap stops the run cleanly "
+                         "and a later run resumes. Ignored for --condition (shared $15 ledger)")
     ap.add_argument("--cpu-only", action="store_true")
     ap.add_argument("--limit", type=int, default=None,
                     help="manual or weekly live smoke, for example 30; omit for the full set")
     args = ap.parse_args()
-    namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
+    if bool(args.condition) == bool(args.arm):
+        ap.error("give exactly one of --condition or --arm")
+    if args.arm:
+        namespace = arm_namespace(args.arm)
+        if args.cpu_only:
+            namespace = f"{namespace}__cpu"
+    else:
+        namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
 
     def _run() -> None:
         _generate(args, namespace)
@@ -139,7 +173,9 @@ def main():
 
 
 def _generate(args, namespace: str) -> None:
-    tiered_on = args.condition == "tiered_on"
+    arm = SWEEP_ARMS[args.arm] if args.arm else None
+    label = args.arm or args.condition
+    tiered_on = arm.tiered_injection if arm else args.condition == "tiered_on"
 
     dataset = json.load(open(DATASET_PATH))
     dataset_by_id = {q["question_id"]: q for q in dataset}
@@ -152,11 +188,14 @@ def _generate(args, namespace: str) -> None:
     if args.limit is not None:
         remaining = remaining[:args.limit]
     not_yet_ingested = [qid for qid in dataset_by_id if qid not in ingested_qids]
-    print(f"{args.condition}: {len(done)} done, {len(remaining)} remaining "
+    print(f"{label}: {len(done)} done, {len(remaining)} remaining "
           f"(ingested so far), {len(not_yet_ingested)} not yet ingested", flush=True)
 
-    ledger_name = "main_three__cpu" if args.cpu_only else "main_three"
-    ledger = Ledger(ledger_name, cap_usd=15.0)
+    if arm:
+        ledger = Ledger(f"{namespace}", cap_usd=float(args.answer_cap_usd))
+    else:
+        ledger_name = "main_three__cpu" if args.cpu_only else "main_three"
+        ledger = Ledger(ledger_name, cap_usd=15.0)
     cfg = load_config()
     preflight_schema(
         cfg.dsn,
@@ -167,6 +206,21 @@ def _generate(args, namespace: str) -> None:
     print(f"landing gate: landed={landed} landable={landable}; vertex fraction: {NOT_MEASURED}", flush=True)
     assert_landing_ratio(landed, landable)
     apply_baseline(cfg)
+    claim_rows = None
+    if arm:
+        apply_arm(cfg, arm)  # restore is not needed: this process exits after the arm
+        if arm.requires_claims:
+            claim_rows = _count_claims(cfg.dsn)
+            reason = claims_gate(claim_rows)
+            if reason:
+                print(f"ARM {args.arm} {reason}", flush=True)
+                write_harness_json(
+                    {"arm": args.arm, "reason": reason, "claim_rows": claim_rows},
+                    lme_paths.ARTIFACT_DIR / "committed" / f"sweep_skip_{args.arm}.json",
+                )
+                return
+        print(f"arm {args.arm}: {arm.config_record(full_span_cap=cfg.full_span_cap, pointer_cap=cfg.pointer_cap)}",
+              flush=True)
     memory_calls = count_memory_llm_calls(cfg, lambda: None)
     cfg.tiered_injection = tiered_on
     provider = HybridAgeMemoryProvider(config=cfg)
@@ -185,7 +239,10 @@ def _generate(args, namespace: str) -> None:
         injected = provider.prefetch(q["question"], session_id=f"{owner}:gen:q")
         lookup_latency_s = time.monotonic() - t0
 
-        turn_ids = [int(m) for m in SPAN_ID_RE.findall(injected or "")]
+        if arm and arm.retrieval_mode == "hybrid":
+            turn_ids = extract_injected_turn_ids(injected or "")
+        else:
+            turn_ids = [int(m) for m in SPAN_ID_RE.findall(injected or "")]
         session_ids_hit, turn_contents_hit = set(), []
         trace_ids, trace_hashes, trace_summaries = [], [], []
         if turn_ids:
@@ -226,7 +283,7 @@ def _generate(args, namespace: str) -> None:
             break
         result = call_openrouter(ANSWER_MODEL, prompt, GEN_LENGTH)
         cost = reported_cost(result)
-        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": args.condition})
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": label})
         if trace_ids:
             published.append(publish_retrieval_trace({
                 "question_id": qid,
@@ -236,7 +293,7 @@ def _generate(args, namespace: str) -> None:
             }))
 
         row = {
-            "question_id": qid, "condition": args.condition, "model": ANSWER_MODEL,
+            "question_id": qid, "condition": label, "model": ANSWER_MODEL,
             "temperature": 0.0, "max_tokens": GEN_LENGTH,
             "hypothesis": result["content"], "prompt_tokens": result["prompt_tokens"],
             "completion_tokens": result["completion_tokens"], "cost_usd": cost,
@@ -249,11 +306,19 @@ def _generate(args, namespace: str) -> None:
             "evidence_session_recall": session_recall,
             "evidence_turn_count": len(evidence_turns),
             "evidence_turn_recall": turn_recall,
+            "spans_injected": len(turn_ids),
+            "sessions_injected": len(session_ids_hit),
         }
+        if arm:
+            row["arm"] = args.arm
+            row["arm_config"] = arm.config_record(
+                full_span_cap=int(cfg.full_span_cap), pointer_cap=int(cfg.pointer_cap))
+            if claim_rows is not None:
+                row["claim_rows"] = claim_rows
         append_trace(namespace, row)
         metrics.append({
             "question_id": qid,
-            "condition": args.condition,
+            "condition": label,
             "prompt_tokens": result["prompt_tokens"],
             "completion_tokens": result["completion_tokens"],
             "lookup_latency_s": lookup_latency_s,
