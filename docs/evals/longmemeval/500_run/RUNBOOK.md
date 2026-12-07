@@ -440,15 +440,17 @@ in run order. Aggregates are seconds over landable turns.
 - **What to do instead:** any future speed claim needs either a full run, or
   a run long enough to show that ms/turn is flat against database size.
 
-### Target status
+### Target status (this mixed run)
 
-- **The 2 h target is not demonstrated.** Only a clean full rerun with V25
-  in place from the first question can measure it.
-- **Estimate only, not a measurement:** the post-V25 window ran about
-  161–163 ms/turn on a database that was already about 80% full. At that
-  rate, about 60,000 turns per shard would take roughly 2.7 h per shard. The
-  estimate assumes the rate stays flat for the whole run, and nothing has
-  shown that yet.
+- **This run did not demonstrate the 2 h target.** Only a clean full rerun
+  with V25 in place from the first question can measure it. That rerun is
+  now recorded in the next section: it finished in `real=7402.552` s
+  (~2 h 3 m) and Ray accepted that as the ingest timing baseline.
+- **The ~2.7 h-per-shard figure below was an estimate, not a measurement.**
+  The post-V25 window of *this* mixed run ran about 161–163 ms/turn on a
+  database that was already about 80% full. At that rate, about 60,000 turns
+  per shard would have taken roughly 2.7 h per shard, and the estimate
+  assumed a flat rate. The clean rerun replaced it with a measurement.
 
 ### Open items
 
@@ -465,6 +467,140 @@ in run order. Aggregates are seconds over landable turns.
   expression index.
 - **Cache builder:** it should recover from a CUDA OOM on its own, by
   lowering the batch size and retrying, instead of needing a manual resume.
+
+## Clean V25 full C3 run, 2026-12-05 (ingest baseline)
+
+This is the **ingest timing baseline**. It is a clean full 500-question C3
+run on Ray's Quadro T1000 4 GB, with the V25 indexes in place from the first
+question, on a fresh eval database `hermes_memory_eval_lme500_v25` (port 5453).
+The earlier mixed run is kept above for comparison; it is not the baseline.
+
+The source files sit on Ray's machine, not in the repo, because
+`artifacts/full-c3-v25/` is outside the `artifacts/committed/` gitignore
+exception. Paths are relative to `docs/evals/longmemeval/500_run/` unless
+they are absolute under Ray's home:
+
+- **P0 to P3:** `artifacts/full-c3-v25/committed/ingest_profile_full-c3-v25_shard{0,1,2,3}of4.json`.
+  Numbers and question ids only, no turn text. Not committed; only the
+  summary numbers below are.
+- **R0 to R3:** `artifacts/full-c3-v25/committed/ingest_resource_log_shard{0,1,2,3}of4.json`
+- **S:** `artifacts/full-c3-v25/embed_server.log` (the server's `final_stats` line)
+- **W:** `artifacts/full-c3-v25/nvidia_smi_watch.csv` and `nvidia_smi_during.txt`
+- **T:** `artifacts/full-c3-v25/time_full_c3_v25.txt`, `ingest_started.txt`,
+  `ingest_finished.txt`, and `shards_exit.txt`
+- **D:** `/home/rswan/hermes-memory-backups/hermes_memory_eval_lme500_v25-empty.dump`
+- **DB:** `pg_database_size('hermes_memory_eval_lme500_v25')` on the 5453
+  container, read on 2026-12-07 at 11:11 CST.
+
+The previous mixed-run cache was reused (`missing` 0 on every shard). The
+cache-build OOM and manual recovery are unchanged; see the mixed-run
+section.
+
+### Wall time and questions
+
+- **Questions:** 500/500, 125/125 on each shard. `failed_count` is 0 and
+  `failed_questions` is empty in P0 to P3. `shards exit 0` (T).
+- **Wall time:** `TIME_FULL_C3_V25 real=7402.552 user=6542.407 sys=2243.781`
+  (T, `time_full_c3_v25.txt`), about 2 h 3 m.
+- **Stamps:** started 2026-12-06 02:05:38 UTC (2026-12-05 20:05:38 CST),
+  finished 2026-12-06 04:09:01 UTC (2026-12-05 22:09:01 CST) (T). That
+  interval is 7,403 s, which agrees with the `time` line.
+- **Compared with the mixed run:** `TIME_FULL_C3 real=41889.71` s
+  (~11.6 h) is about 5.7× this wall time (41889.71 / 7402.552).
+
+### Per shard (P0 to P3)
+
+| Shard | Landed turns | ms/landed turn | Question wall (s) | `graph_flower` ms/turn |
+|---|---:|---:|---:|---:|
+| 0 | 60,587 | 122.1 | 7,394.915 | 65.59 |
+| 1 | 59,850 | 122.4 | 7,327.879 | 65.12 |
+| 2 | 60,227 | 122.6 | 7,384.581 | 65.91 |
+| 3 | 60,678 | 121.6 | 7,379.344 | 65.49 |
+
+`graph_flower` was 632.9–640.4 ms/turn on the mixed run and is about 65
+ms/turn here (same profile field).
+
+Per-question `ms_per_turn` still grows with database size, but much more
+slowly than before V25. Means of the eight per-question `ms_per_turn`
+values (unweighted, P0 to P3):
+
+| Shard | First 8 questions | Last 8 questions |
+|---|---:|---:|
+| 0 | 81.5 | 160.5 |
+| 1 | 82.5 | 162.4 |
+| 2 | 82.9 | 162.1 |
+| 3 | 79.5 | 162.1 |
+
+That is 79.5–82.9 ms/turn at the start and 160.5–162.4 ms/turn at the end.
+Weighted by landable turns the first-eight range is 79.1–82.7 and the
+last-eight range is 160.6–162.4 (same lists).
+
+### Resources
+
+- **VRAM:** 1107 MiB in all 124 samples (W). `peak_vram` is 1107 in R0 to R3.
+  `nvidia_smi_during.txt` shows the server as the only GPU process, 1107 MiB
+  used of 4096 MiB.
+- **Peak RAM (per shard process):** 2,551,136,256 to 2,551,492,608 bytes
+  (`peak_ram`, R0 to R3).
+- **Embed server:** 142,633 requests, 262,415 texts, `failed_texts` 0 (S).
+- **Cache coverage:** 100% on every shard, `missing` 0 (P0 to P3).
+- **Database size after ingest:** 8,858 MB (9,288,166,547 bytes) (DB).
+- **Empty-database dump** (taken after migrate and
+  `synchronous_commit = off`, before ingest): 337,568 bytes, sha256
+  `5bc7076f9a2eb0299bf1c820677495c4264920ba588fbb46d14d82a2f3c8c797` (D).
+  A full `pg_restore -f /dev/null` read of that file exited 0.
+
+### Target status
+
+- **The ~2 h ingest-timing target is met.** Ray accepted this run
+  (~2 h 3 m) as the ingest timing baseline on 2026-12-07. Timing work is
+  settled for now.
+- **QA and accuracy on this V25 ingest are not measured yet.** Answering,
+  judging, and a finished accuracy score have not been run against
+  `hermes_memory_eval_lme500_v25`.
+
+### Launch recipe fixes (use these on the next full C3 run)
+
+These come from the two failed launches before this run. They belong in
+the recipe, not only in a post-mortem.
+
+- **`HERMES_HOME` must point at an empty directory.** On this host,
+  `~/.hermes/config.yaml` sets `dsn_env` to `HYBRID_AGE_DSN_DEFAULT`, which
+  resolves to the production DSN (`hermes_memory_installed` on port 5452).
+  The first shard launch after the server was up exited in 6.472 s with
+  `refusing: port 5452 is out of scope` (the harness refused before any
+  connection; production was not touched). Setting
+  `HERMES_HOME` to an empty directory (this run used
+  `artifacts/full-c3-v25/empty_hermes_home`) keeps `load_config()` from
+  reading that file, so `HYBRID_AGE_DSN` (the eval database) is used.
+  Do not edit `~/.hermes`.
+- **For the embed server only, put the NVIDIA pip/conda CUDA library
+  directories on `LD_LIBRARY_PATH`.** The first server start refused CUDA
+  because `libcublasLt.so.12` was not found (`artifacts/full-c3-v25/failed_attempt1/embed_server.log`).
+  On this host the libraries are under
+  `/home/rswan/miniconda3/lib/python3.13/site-packages/nvidia/*/lib`.
+  Shard processes must not get a CUDA library path: they keep
+  `CUDA_VISIBLE_DEVICES` empty.
+- **Launch long jobs with `nohup setsid`.** After a spawn error, check
+  whether the process actually started before re-running. An earlier
+  `pg_dump` of the mixed-run database was orphaned when its `docker exec`
+  client died.
+
+### Open items
+
+- **Edge endpoints in `src` (optional):** a possible follow-up would label
+  the edge endpoints, so that AGE plans an index lookup without relying on
+  the V25 expression index. Not required for the timing baseline.
+- **Unique text count:** the cache and the ingest-time checks still count
+  186,601 unique texts (P0 to P3, and the earlier cache manifest). Section
+  4a says 186,603, computed earlier from the pinned dataset. This is not
+  reconciled yet.
+- **Cache-builder OOM auto-recovery:** still manual. See the mixed-run
+  cache-build notes.
+- **Duplicate Turn check:** still open. Not measured yet.
+- **Session MERGE `{name}` seq scan:** still the open item from the mixed
+  run (not reproduced by the read-only MATCH-form EXPLAIN). Not measured
+  yet on this clean run.
 
 ## 4. Ingest on the Quadro T1000 (fast path)
 
@@ -556,6 +692,19 @@ python scripts/lme_full_ingest.py --merge-shards "$K"
 used different caches. It writes the canonical checkpoint that
 `lme_generate*.py` read. If a shard stops early or a question fails
 closed, re-run the same command for that shard index.
+
+For a C3 / V25 full run, also do the following (see the clean V25
+section for why):
+
+- Export `HYBRID_AGE_DSN` to the eval database on port 5453 only, never
+  5450 or 5452. Set `HERMES_HOME` to an empty directory so
+  `~/.hermes/config.yaml` cannot redirect `dsn_env` at production. Do not
+  edit `~/.hermes`.
+- Start the embed server as the only CUDA process, with the NVIDIA
+  CUDA library directories on that process's `LD_LIBRARY_PATH`.
+- Launch the server, the VRAM watchdog, and the four shards with
+  `nohup setsid` (or an equivalent) so they survive the shell ending.
+  After a spawn error, check whether the process started before re-running.
 
 ### 4d. Extraction drain gate
 

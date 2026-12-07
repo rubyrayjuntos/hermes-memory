@@ -7,7 +7,7 @@ versioning follows [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
-- **Per-turn writes slowed down as the graph grew (sequential scans).** Migration `V25__age_hot_path_indexes.sql` indexes what each turn write runs: an `id(v)` expression index on every AGE vertex label (the edge MERGE endpoint lookup, which read every row of `Turn` and `Session` per edge), `start_id` / `end_id` / `id` on every edge label (`NEXT`, `IN_SESSION` and `ABOUT` had none), a partial `durable_job (kind, attempts)` index for `job_claim`'s fail-out update, and `conversations (agent_identity, session_id, ts, id)`. It creates the runtime labels when missing and ANALYZEs every label table. `docs/ops/v25_explain_hot_path.psql` (read-only EXPLAIN) and `docs/ops/v25_indexes_concurrently.psql` (the same indexes with `CONCURRENTLY`, for an eval database only) are included. Speed-up on a full run: **not measured yet**.
+- **Per-turn writes slowed down as the graph grew (sequential scans).** Migration `V25__age_hot_path_indexes.sql` indexes what each turn write runs: an `id(v)` expression index on every AGE vertex label (the edge MERGE endpoint lookup, which read every row of `Turn` and `Session` per edge), `start_id` / `end_id` / `id` on every edge label (`NEXT`, `IN_SESSION` and `ABOUT` had none), a partial `durable_job (kind, attempts)` index for `job_claim`'s fail-out update, and `conversations (agent_identity, session_id, ts, id)`. It creates the runtime labels when missing and ANALYZEs every label table. `docs/ops/v25_explain_hot_path.psql` (read-only EXPLAIN) and `docs/ops/v25_indexes_concurrently.psql` (the same indexes with `CONCURRENTLY`, for an eval database only) are included. A clean full C3 rerun with V25 from the first question finished in `TIME_FULL_C3_V25 real=7402.552` s (~2 h 3 m, 121.6 to 122.6 ms per landed turn). That is the ingest timing baseline; see `docs/evals/longmemeval/500_run/RUNBOOK.md`.
 
 ### Changed
 - **Docs: full C3 LongMemEval ingest results.** `docs/evals/longmemeval/500_run/RUNBOOK.md` gains a section with the measured numbers from the full 500-question C3 ingest on the T1000:
@@ -17,7 +17,16 @@ versioning follows [SemVer](https://semver.org/).
   - VRAM flat at 1107 MiB; embed server `failed_texts` 0.
   - Cache build: 186,601 texts, plus the manual recovery from a CUDA OOM.
 
-  The run is mixed pre/post V25: the indexes were built concurrently at about question 96 to 100, and ms/turn fell from as much as 1,934 to about 161. The section also covers EXPLAIN timings before and after, why the 8-question profile could not predict scaling, and the open items. Every number cites its source file on Ray's machine. Only summary numbers are committed. `ROADMAP.md` records the run and says the 2 h ingest target is not demonstrated yet; it needs a clean V25 rerun.
+  The run is mixed pre/post V25: the indexes were built concurrently at about question 96 to 100, and ms/turn fell from as much as 1,934 to about 161. The section also covers EXPLAIN timings before and after, why the 8-question profile could not predict scaling, and the open items. Every number cites its source file on Ray's machine. Only summary numbers are committed. A later clean V25 rerun replaced the "target not demonstrated" note; see the entry below.
+- **Docs: clean V25 LongMemEval ingest is the timing baseline.** `docs/evals/longmemeval/500_run/RUNBOOK.md` gains a section for the 2026-12-05 clean full C3 run on a fresh `hermes_memory_eval_lme500_v25` database, with V25 in place from the first question:
+  - 500/500 questions, `failed_count` 0, shards exit 0.
+  - `TIME_FULL_C3_V25 real=7402.552` s, about 2 h 3 m (about 5.7× shorter than the mixed run's `real=41889.71` s).
+  - 121.6 to 122.6 ms per landed turn per shard; `graph_flower` 65.12 to 65.91 ms/turn (down from 632.9 to 640.4).
+  - VRAM 1107 MiB; embed server 142,633 requests, `failed_texts` 0; cache `missing` 0.
+  - Per-question ms/turn still grows with database size (first-eight mean 79.5–82.9, last-eight mean 160.5–162.4).
+  - Empty-dump sha256 `5bc7076f9a2eb0299bf1c820677495c4264920ba588fbb46d14d82a2f3c8c797`; database size after ingest 8,858 MB.
+
+  The launch recipe now sets `HERMES_HOME` to an empty directory so `~/.hermes/config.yaml` cannot point the harness at production (the harness refused port 5452 before any connection), adds the CUDA library directories to `LD_LIBRARY_PATH` for the embed server only, and launches long jobs with `nohup setsid`. Ray accepted the ~2 h 3 m result as the ingest timing baseline. QA and accuracy on this ingest are not measured yet. Every number cites its source file on Ray's machine. `ROADMAP.md` records the baseline and marks the 2 h ingest target met.
 
 ## [1.1.0] - 2026-12-04
 
