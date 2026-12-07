@@ -785,6 +785,50 @@ cost.
 Committed files land in `artifacts/committed/`. Full-text traces stay in
 the gitignored `artifacts/` tree.
 
+### 5b. Sprint 3 fixed retrieval sweeps
+
+Run these only after the `tiered_on` baseline above is generated and judged in the same `LME_ARTIFACT_DIR` (the arms read the same merged ingest checkpoint). Every arm is answer-only against the same eval database and changes one factor from the baseline (`tiered_injection` on, `vector_k` 12, injection cap 1080, `retrieval_mode` vector, `min_similarity` 0.58). The arm table is `scripts/eval_sweep_arms.py` (repo root); the arm list comes from ROADMAP item 3 and the retrieval-widening spec §3.3.
+
+| Arm | Factor changed | Notes |
+|---|---|---|
+| `tiered_off` | `tiered_injection` false | The existing condition: `lme_generate_tiered.py --condition tiered_off`. |
+| `vector_k_24`, `vector_k_48` | `vector_k` | |
+| `cap_2000`, `cap_4000` | injection cap | Raises `INJECTION_HARD_CAP` inside the harness process only; `src/` is unchanged. `full_span_cap` 4 and `pointer_cap` 15 stay at their defaults, so a larger cap may not fill; the summary records both. |
+| `hybrid` | `retrieval_mode` hybrid | Skipped and recorded in `committed/sweep_skip_sweep_hybrid.json` when the database has 0 claims rows. The claims row count is recorded on every row. |
+| `combined_k48` | `vector_k` 48, cap 1080, tiered on | Lexical arm is off: the lexical spec has not landed. |
+
+Not in this set: `min_similarity` 0.55 (ROADMAP: a later labelled arm), neighbors none or quantity rows (not a ROADMAP fixed arm), and the query-time extraction arm.
+
+Each arm writes `lme_traces/sweep_<arm>.jsonl`, `lme_judged/sweep_<arm>.jsonl` and its own ledgers (`sweep_<arm>`, `judge_sweep_<arm>`). The answer cap defaults to $15 and the judge cap to $3 per arm. Raise them with `--answer-cap-usd` and `--judge-cap-usd`. When a cap stops a run the next run resumes. Print the arm list and the dry-run based cost estimates without connecting:
+
+```bash
+PYTHONPATH=src python3 -m scripts.eval_sweep_arms plan
+```
+
+Run one arm (answer, then judge), with the same environment as the baseline run (`HERMES_HOME` empty, `HYBRID_AGE_DSN` the eval database, `OPENROUTER_API_KEY` set, `LME_ARTIFACT_DIR`, `LME_INGEST_CHECKPOINT`):
+
+```bash
+cd docs/evals/longmemeval/500_run
+python3 scripts/lme_generate_tiered.py --arm vector_k_24
+python3 scripts/lme_judge.py --arm vector_k_24
+```
+
+Build the report JSON (ids, counts, tokens, latency and labels only; the writer refuses raw turn text):
+
+```bash
+cd ../../../..   # repo root
+PYTHONPATH=src python3 -m scripts.eval_sweep_arms summarize \
+  --artifact-dir "$LME_ARTIFACT_DIR" --out docs/evals/longmemeval/sprint3_sweeps.json \
+  --git-sha "$(git rev-parse HEAD)" --answer-model anthropic/claude-sonnet-5 \
+  --judge-model openai/gpt-4o-2024-08-06 --machine "Ray's Quadro T1000 4 GB"
+```
+
+Per arm the report has: questions run and judged, answer and judge tokens, answer and judge cost (`not measured yet` unless every row carried one), prefetch p50/p95, embed latency (`not measured yet`), gold-session coverage (questions whose gold sessions were all injected), mean session and turn recall, mean spans and sessions injected, and accuracy overall and by question type. Dollar estimates before running are in `plan` and come from `dryrun_20q_final_report.json`; they are estimates.
+
+Every trace row records the configuration it actually ran (`arm_config`, including `full_span_cap` and `pointer_cap`), and the report prints that record. It flags `config_consistent: false` when rows differ and `config_differs_from_arm` when the recorded factors do not match the arm. For a `--cpu-only` sweep, add `--cpu-only` to `summarize` so it reads the `__cpu` traces and judgments.
+
+A winning arm is a recommendation. No default in `src/` changes from this report.
+
 ## 6. CPU-only arm on the same host
 
 Same database and the same ingest checkpoint, answer-only, CUDA hidden. This does not re-ingest. The trace file is `artifacts/lme_traces/tiered_on__cpu.jsonl`, so questions already answered on the GPU are answered again here. The GPU `tiered_on` trace and its resource log stay in place.

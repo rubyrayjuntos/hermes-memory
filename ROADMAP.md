@@ -328,7 +328,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 3. Fixed retrieval sweeps
 
-**Core. Sprint 3.** Status: Not started. This used to sit inside adaptive k. It runs as soon as the harness exists, before quantity rows, lexical search, or routing.
+**Core. Sprint 3.** Status: Harness landed in the Sprint 3 sweep-arms PR (arms `vector_k_24`, `vector_k_48`, `cap_2000`, `cap_4000`, `hybrid`, `combined_k48`, plus the existing `tiered_off` condition); the baseline and the sweeps themselves are `not run`. This used to sit inside adaptive k. It runs as soon as the harness exists, before quantity rows, lexical search, or routing.
 
 **Goal.** One factor at a time from the v1.0.1 baseline: `vector_k` 12 (code default, `config.py`), injection cap `int(min(max_tokens, 1200) * 0.9)` = 1080 when `max_tokens` is 1200 (`src/hermes_memory/tokens.py`), `tiered_injection` on and off, `retrieval_mode` vector and hybrid. Record `min_similarity` explicitly. The baseline is 0.58, the code default, by the 2026-12-04 decision. 0.55 can be a later labelled arm. Do not change those defaults in this sprint.
 

@@ -36,6 +36,11 @@ from scripts.eval_rerun import (  # noqa: E402
     wrap_phase,
     write_committed,
 )
+from scripts.eval_sweep_arms import (  # noqa: E402
+    ARM_ORDER,
+    JUDGE_CAP_USD_DEFAULT,
+    arm_namespace,
+)
 
 DATASET_PATH = lme_paths.dataset_path()
 TRACE_DIR = lme_paths.TRACE_DIR
@@ -76,11 +81,22 @@ def load_jsonl(path: Path) -> list[dict]:
 def main():
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--condition", required=True,
+    ap.add_argument("--condition",
                      choices=["no_memory", "full_context", "tiered_off", "tiered_on"])
+    ap.add_argument("--arm", choices=ARM_ORDER,
+                    help="Sprint 3 fixed sweep arm; use instead of --condition")
+    ap.add_argument("--judge-cap-usd", type=float, default=JUDGE_CAP_USD_DEFAULT,
+                    help="spend cap for this arm's own judge ledger (ignored for --condition)")
     ap.add_argument("--cpu-only", action="store_true")
     args = ap.parse_args()
-    namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
+    if bool(args.condition) == bool(args.arm):
+        ap.error("give exactly one of --condition or --arm")
+    if args.arm:
+        namespace = arm_namespace(args.arm)
+        if args.cpu_only:
+            namespace = f"{namespace}__cpu"
+    else:
+        namespace = completion_namespace(args.condition, cpu_only=args.cpu_only)
 
     def _run() -> None:
         _judge(args, namespace)
@@ -106,8 +122,12 @@ def _judge(args, namespace: str) -> None:
     out_path = JUDGE_DIR / f"{namespace}.jsonl"
     already = {r["question_id"] for r in load_jsonl(out_path)}
 
-    ledger_name = "judge__cpu" if args.cpu_only else "judge"
-    ledger = Ledger(ledger_name, cap_usd=3.0)  # small separate cap; judge calls are tiny
+    cond = args.arm or args.condition
+    if args.arm:
+        ledger = Ledger(f"judge_{namespace}", cap_usd=float(args.judge_cap_usd))
+    else:
+        ledger_name = "judge__cpu" if args.cpu_only else "judge"
+        ledger = Ledger(ledger_name, cap_usd=3.0)  # small separate cap; judge calls are tiny
     n_done = 0
     judgments = []
     for entry in hypotheses:
@@ -130,10 +150,10 @@ def _judge(args, namespace: str) -> None:
             break
         result = call_openrouter(JUDGE_MODEL, prompt, max_tokens=10)
         cost = reported_cost(result)
-        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": args.condition})
+        ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": cond})
         label = "yes" in result["content"].lower()
         row = {
-            "question_id": qid, "condition": args.condition, "question_type": qtype,
+            "question_id": qid, "condition": cond, "question_type": qtype,
             "abstention": abstention, "judge_model": JUDGE_MODEL,
             "judge_verdict_raw": result["content"], "label_correct": label,
             "prompt_tokens": result["prompt_tokens"],
@@ -143,7 +163,7 @@ def _judge(args, namespace: str) -> None:
         }
         judgments.append({
             "question_id": qid,
-            "condition": args.condition,
+            "condition": cond,
             "question_type": qtype,
             "label_correct": label,
             "cost_usd": cost,
