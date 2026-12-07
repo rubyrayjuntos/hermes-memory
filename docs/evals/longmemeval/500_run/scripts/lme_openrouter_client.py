@@ -104,6 +104,14 @@ def reply_text(data: dict) -> str:
     return content.strip()
 
 
+def _apply_totals(result, costs, prompt_tokens, completion_tokens, started) -> None:
+    """Report usage over every attempt of this call, and wall time of the whole call."""
+    result["cost"] = sum(costs) if costs else result["cost"]
+    result["prompt_tokens"] = prompt_tokens
+    result["completion_tokens"] = completion_tokens
+    result["elapsed_s"] = time.monotonic() - started
+
+
 def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float = 0.0,
                      retries: int = 5) -> dict:
     """One chat completion call. Returns dict with content, prompt_tokens,
@@ -127,7 +135,10 @@ def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float
     last_exc = None
     empty_attempts = 0
     costs: list[float] = []
+    prompt_tokens_all = 0
+    completion_tokens_all = 0
     last_empty: dict | None = None
+    call_started = time.monotonic()
     for attempt in range(retries):
         t0 = time.monotonic()
         try:
@@ -144,6 +155,13 @@ def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float
                 cost = data.get("cost")
             if isinstance(cost, (int, float)) and not isinstance(cost, bool):
                 costs.append(float(cost))
+            for key, add in (("prompt_tokens", "p"), ("completion_tokens", "c")):
+                value = usage.get(key, 0)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if add == "p":
+                        prompt_tokens_all += value
+                    else:
+                        completion_tokens_all += value
             result = {
                 "content": reply_text(data),
                 "prompt_tokens": usage.get("prompt_tokens", 0),
@@ -156,8 +174,7 @@ def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float
                 "empty_reply": False,
             }
             if result["content"]:
-                if len(costs) > 1:
-                    result["cost"] = sum(costs)
+                _apply_totals(result, costs, prompt_tokens_all, completion_tokens_all, call_started)
                 return result
             empty_attempts += 1
             last_empty = result
@@ -168,13 +185,13 @@ def call_openrouter(model: str, prompt: str, max_tokens: int, temperature: float
     if last_empty is not None and last_exc is None:
         last_empty["empty_reply"] = True
         last_empty["empty_attempts"] = empty_attempts
-        last_empty["cost"] = sum(costs) if costs else last_empty["cost"]
+        _apply_totals(last_empty, costs, prompt_tokens_all, completion_tokens_all, call_started)
         return last_empty
     if last_empty is not None:
         # Some attempts were empty and others failed with an error: report it as
         # a failed answer rather than ending the run.
         last_empty["empty_reply"] = True
         last_empty["empty_attempts"] = empty_attempts
-        last_empty["cost"] = sum(costs) if costs else last_empty["cost"]
+        _apply_totals(last_empty, costs, prompt_tokens_all, completion_tokens_all, call_started)
         return last_empty
     raise RuntimeError(f"OpenRouter call failed after {retries} retries: {last_exc}")

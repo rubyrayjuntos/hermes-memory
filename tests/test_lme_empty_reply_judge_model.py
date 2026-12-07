@@ -224,3 +224,25 @@ def test_summarize_can_use_different_judges_for_baseline_and_arms(tmp_path):
     assert base["judge_file"] == "tiered_on.jsonl" and base["accuracy"]["overall"] == 1.0
     assert arm["judge_file"] == "sweep_hybrid__judge-gpt-4o-mini.jsonl"
     assert arm["accuracy"]["overall"] == 0.0
+
+
+def test_usage_is_summed_over_empty_attempts(client, monkeypatch):
+    calls = _stub_post(client, monkeypatch, [_payload(None, cost=0.002), _payload("ok", cost=0.003)])
+    out = client.call_openrouter("m", "p", 10)
+    assert len(calls) == 2
+    assert out["prompt_tokens"] == 200
+    assert out["cost"] == pytest.approx(0.005)
+
+
+def test_usage_is_summed_when_every_attempt_is_empty(client, monkeypatch):
+    _stub_post(client, monkeypatch, [_payload(None, cost=0.002)])
+    out = client.call_openrouter("m", "p", 10, retries=3)
+    assert out["empty_reply"] is True
+    assert out["prompt_tokens"] == 300
+    assert out["cost"] == pytest.approx(0.006)
+
+
+def test_single_normal_call_keeps_its_own_usage(client, monkeypatch):
+    _stub_post(client, monkeypatch, [_payload("ok", cost=0.004)])
+    out = client.call_openrouter("m", "p", 10)
+    assert out["prompt_tokens"] == 100 and out["cost"] == pytest.approx(0.004)

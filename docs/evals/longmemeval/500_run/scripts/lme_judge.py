@@ -191,6 +191,14 @@ def _judge(args, namespace: str, judged_namespace: str, judge_model: str) -> Non
             break
         result = call_openrouter(judge_model, prompt, max_tokens=10)
         cost = reported_cost(result)
+        if result.get("empty_reply"):
+            # The judge returned nothing on every attempt. Keep the incurred cost in
+            # the ledger, but write no judged row, so a later run judges it again.
+            ledger.record(est_cost if cost == NOT_MEASURED else cost,
+                          {"question_id": qid, "condition": cond, "judge_empty_reply": True})
+            print(f"  {qid} [{qtype}]: JUDGE EMPTY REPLY, not recorded; will be judged again "
+                  f"on the next run (ledger ${ledger.total_usd:.4f})", flush=True)
+            continue
         ledger.record(est_cost if cost == NOT_MEASURED else cost, {"question_id": qid, "condition": cond})
         label = "yes" in result["content"].lower()
         row = {
