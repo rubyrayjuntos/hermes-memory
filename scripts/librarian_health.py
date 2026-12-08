@@ -26,9 +26,10 @@ import sys
 
 
 async def run(dsn: str | None) -> dict:
+    import asyncpg
+
     from hermes_memory.config import load_config
     from hermes_memory.store import Store
-    import asyncpg
 
     cfg = load_config()
     pw = os.environ.get("HERMES_PG_PASSWORD", "")

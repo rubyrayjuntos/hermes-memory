@@ -69,6 +69,7 @@ from scripts.eval_sweep_arms import (  # noqa: E402
     ANSWER_CAP_USD_DEFAULT,
     ARM_ORDER,
     SWEEP_ARMS,
+    answer_failure_fields,
     apply_arm,
     arm_namespace,
     claims_gate,
@@ -317,6 +318,7 @@ def _generate(args, namespace: str) -> None:
             row["arm"] = args.arm
             if claim_rows is not None:
                 row["claim_rows"] = claim_rows
+        row.update(answer_failure_fields(result))
         append_trace(namespace, row)
         metrics.append({
             "question_id": qid,
@@ -329,6 +331,9 @@ def _generate(args, namespace: str) -> None:
             "evidence_turn_recall": turn_recall,
             "llm_calls_made": memory_calls,
         })
+        if row.get("answer_failed"):
+            print(f"  {qid}: ANSWER FAILED ({row['answer_error']}), recorded as a failed answer",
+                  flush=True)
         print(f"  {qid}: lookup {lookup_latency_s*1000:.0f}ms, inj {len(injected)}c, "
               f"sess_recall={session_recall}, turn_recall={turn_recall}, "
               f"cost={cost} (ledger ${ledger.total_usd:.4f})", flush=True)
