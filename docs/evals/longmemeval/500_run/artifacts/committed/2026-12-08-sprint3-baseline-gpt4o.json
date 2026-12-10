@@ -1,0 +1,156 @@
+{
+  "report": "sprint3_fixed_retrieval_sweeps",
+  "git_sha": "cbe48696784b205981214de429611df7d69f117b",
+  "answer_model": "anthropic/claude-sonnet-5",
+  "judge_model": "openai/gpt-4o-2024-08-06",
+  "machine": "Ray's Quadro T1000 4 GB",
+  "min_similarity": 0.58,
+  "defaults_changed": false,
+  "note": "One factor at a time from the tiered_on baseline. A winning arm is a recommendation for Ray; no default in src/ is changed by this report.",
+  "cpu_only": false,
+  "arms": [
+    {
+      "arm": "baseline",
+      "description": "tiered_on, vector, k=12, cap 1080, min_similarity 0.58",
+      "namespace": "tiered_on",
+      "config": {
+        "vector_k": 12,
+        "injection_cap": 1080,
+        "retrieval_mode": "vector",
+        "tiered_injection": true,
+        "min_similarity": 0.58,
+        "full_span_cap": 4,
+        "pointer_cap": 15,
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": false
+      },
+      "config_source": "recorded in the traces",
+      "questions_run": 500,
+      "questions_judged": 500,
+      "answer_failed": 2,
+      "judge_models": [
+        "openai/gpt-4o-2024-08-06"
+      ],
+      "complete": true,
+      "answer_tokens": {
+        "in": 717909,
+        "out": 102412
+      },
+      "judge_tokens": {
+        "in": 117325,
+        "out": 810
+      },
+      "answer_cost_usd": 2.307908,
+      "judge_cost_usd": 0.3014125,
+      "prefetch_latency_s": {
+        "p50": 0.07060764398192987,
+        "p95": 0.10053784598130733
+      },
+      "embed_latency_s": "not measured yet",
+      "retrieval_completeness": {
+        "questions_with_gold_sessions": 500,
+        "gold_sessions_all_injected": 353,
+        "gold_session_coverage": 0.706,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104
+      },
+      "injected": {
+        "mean_spans": 6.204,
+        "mean_sessions": 1.906,
+        "mean_tokens_est": 828.4615
+      },
+      "accuracy": {
+        "overall": 0.662,
+        "by_question_type": {
+          "single-session-user": {
+            "n": 70,
+            "correct": 64,
+            "accuracy": 0.9142857142857143
+          },
+          "multi-session": {
+            "n": 133,
+            "correct": 73,
+            "accuracy": 0.5488721804511278
+          },
+          "single-session-preference": {
+            "n": 30,
+            "correct": 20,
+            "accuracy": 0.6666666666666666
+          },
+          "temporal-reasoning": {
+            "n": 133,
+            "correct": 72,
+            "accuracy": 0.5413533834586466
+          },
+          "knowledge-update": {
+            "n": 78,
+            "correct": 64,
+            "accuracy": 0.8205128205128205
+          },
+          "single-session-assistant": {
+            "n": 56,
+            "correct": 38,
+            "accuracy": 0.6785714285714286
+          }
+        }
+      },
+      "model_calls_at_extraction": 0,
+      "judge_file": "tiered_on.jsonl"
+    },
+    {
+      "arm": "vector_k_24",
+      "description": "vector_k 24, everything else baseline",
+      "namespace": "sweep_vector_k_24",
+      "config": {
+        "vector_k": 24,
+        "injection_cap": 1080,
+        "retrieval_mode": "vector",
+        "tiered_injection": true,
+        "min_similarity": 0.58,
+        "full_span_cap": 4,
+        "pointer_cap": 15,
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": false
+      },
+      "config_source": "intended (the traces carry no recorded configuration)",
+      "questions_run": 0,
+      "questions_judged": 0,
+      "answer_failed": 0,
+      "judge_models": [],
+      "complete": false,
+      "answer_tokens": {
+        "in": "not measured yet",
+        "out": "not measured yet"
+      },
+      "judge_tokens": {
+        "in": "not measured yet",
+        "out": "not measured yet"
+      },
+      "answer_cost_usd": "not measured yet",
+      "judge_cost_usd": "not measured yet",
+      "prefetch_latency_s": {
+        "p50": "not measured yet",
+        "p95": "not measured yet"
+      },
+      "embed_latency_s": "not measured yet",
+      "retrieval_completeness": {
+        "questions_with_gold_sessions": 0,
+        "gold_sessions_all_injected": "not measured yet",
+        "gold_session_coverage": "not measured yet",
+        "mean_session_recall": "not measured yet",
+        "mean_turn_recall": "not measured yet"
+      },
+      "injected": {
+        "mean_spans": "not measured yet",
+        "mean_sessions": "not measured yet",
+        "mean_tokens_est": "not measured yet"
+      },
+      "accuracy": {
+        "overall": "not measured yet",
+        "by_question_type": {}
+      },
+      "model_calls_at_extraction": 0,
+      "judge_file": "sweep_vector_k_24.jsonl"
+    }
+  ]
+}
