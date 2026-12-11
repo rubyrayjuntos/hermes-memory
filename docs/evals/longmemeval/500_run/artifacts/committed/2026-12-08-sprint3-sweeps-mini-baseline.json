@@ -1,0 +1,278 @@
+{
+  "report": "sprint3_fixed_retrieval_sweeps",
+  "git_sha": "cbe48696784b205981214de429611df7d69f117b",
+  "answer_model": "anthropic/claude-sonnet-5",
+  "judge_model": "openai/gpt-4o-mini (arms and baseline)",
+  "machine": "not measured yet",
+  "min_similarity": 0.58,
+  "defaults_changed": false,
+  "note": "One factor at a time from the tiered_on baseline. A winning arm is a recommendation for Ray; no default in src/ is changed by this report.",
+  "cpu_only": false,
+  "arms": [
+    {
+      "arm": "baseline",
+      "description": "tiered_on, vector, k=12, cap 1080, min_similarity 0.58",
+      "namespace": "tiered_on",
+      "config": {
+        "vector_k": 12,
+        "injection_cap": 1080,
+        "retrieval_mode": "vector",
+        "tiered_injection": true,
+        "min_similarity": 0.58,
+        "full_span_cap": 4,
+        "pointer_cap": 15,
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": false
+      },
+      "config_source": "recorded in the traces",
+      "questions_run": 500,
+      "questions_judged": 500,
+      "answer_failed": 2,
+      "judge_models": [
+        "openai/gpt-4o-mini"
+      ],
+      "complete": true,
+      "answer_tokens": {
+        "in": 717909,
+        "out": 102412
+      },
+      "judge_tokens": {
+        "in": 117325,
+        "out": 507
+      },
+      "answer_cost_usd": 2.307908,
+      "judge_cost_usd": 0.01790295,
+      "prefetch_latency_s": {
+        "p50": 0.07060764398192987,
+        "p95": 0.10053784598130733
+      },
+      "embed_latency_s": "not measured yet",
+      "retrieval_completeness": {
+        "questions_with_gold_sessions": 500,
+        "gold_sessions_all_injected": 353,
+        "gold_session_coverage": 0.706,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104
+      },
+      "injected": {
+        "mean_spans": 6.204,
+        "mean_sessions": 1.906,
+        "mean_tokens_est": 828.4615
+      },
+      "accuracy": {
+        "overall": 0.662,
+        "by_question_type": {
+          "single-session-user": {
+            "n": 70,
+            "correct": 64,
+            "accuracy": 0.9142857142857143
+          },
+          "multi-session": {
+            "n": 133,
+            "correct": 72,
+            "accuracy": 0.5413533834586466
+          },
+          "single-session-preference": {
+            "n": 30,
+            "correct": 22,
+            "accuracy": 0.7333333333333333
+          },
+          "temporal-reasoning": {
+            "n": 133,
+            "correct": 70,
+            "accuracy": 0.5263157894736842
+          },
+          "knowledge-update": {
+            "n": 78,
+            "correct": 65,
+            "accuracy": 0.8333333333333334
+          },
+          "single-session-assistant": {
+            "n": 56,
+            "correct": 38,
+            "accuracy": 0.6785714285714286
+          }
+        }
+      },
+      "model_calls_at_extraction": 0,
+      "judge_file": "tiered_on__judge-gpt-4o-mini.jsonl"
+    },
+    {
+      "arm": "vector_k_48",
+      "description": "vector_k 48, everything else baseline",
+      "namespace": "sweep_vector_k_48",
+      "config": {
+        "vector_k": 48,
+        "injection_cap": 1080,
+        "retrieval_mode": "vector",
+        "tiered_injection": true,
+        "min_similarity": 0.58,
+        "full_span_cap": 4,
+        "pointer_cap": 15,
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": false
+      },
+      "config_source": "recorded in the traces",
+      "questions_run": 500,
+      "questions_judged": 500,
+      "answer_failed": 1,
+      "judge_models": [
+        "openai/gpt-4o-mini"
+      ],
+      "complete": true,
+      "answer_tokens": {
+        "in": 715095,
+        "out": 101381
+      },
+      "judge_tokens": {
+        "in": 118414,
+        "out": 505
+      },
+      "answer_cost_usd": 2.307616,
+      "judge_cost_usd": 0.0180651,
+      "prefetch_latency_s": {
+        "p50": 0.05235231702681631,
+        "p95": 0.06799900205805898
+      },
+      "embed_latency_s": "not measured yet",
+      "retrieval_completeness": {
+        "questions_with_gold_sessions": 500,
+        "gold_sessions_all_injected": 353,
+        "gold_session_coverage": 0.706,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104
+      },
+      "injected": {
+        "mean_spans": 6.212,
+        "mean_sessions": 1.906,
+        "mean_tokens_est": 828.485
+      },
+      "accuracy": {
+        "overall": 0.664,
+        "by_question_type": {
+          "single-session-user": {
+            "n": 70,
+            "correct": 64,
+            "accuracy": 0.9142857142857143
+          },
+          "multi-session": {
+            "n": 133,
+            "correct": 73,
+            "accuracy": 0.5488721804511278
+          },
+          "single-session-preference": {
+            "n": 30,
+            "correct": 21,
+            "accuracy": 0.7
+          },
+          "temporal-reasoning": {
+            "n": 133,
+            "correct": 71,
+            "accuracy": 0.5338345864661654
+          },
+          "knowledge-update": {
+            "n": 78,
+            "correct": 66,
+            "accuracy": 0.8461538461538461
+          },
+          "single-session-assistant": {
+            "n": 56,
+            "correct": 37,
+            "accuracy": 0.6607142857142857
+          }
+        }
+      },
+      "model_calls_at_extraction": 0,
+      "judge_file": "sweep_vector_k_48__judge-gpt-4o-mini.jsonl"
+    },
+    {
+      "arm": "hybrid",
+      "description": "retrieval_mode hybrid (claim ANN, linking, two-hop walk; no LLM)",
+      "namespace": "sweep_hybrid",
+      "config": {
+        "vector_k": 12,
+        "injection_cap": 1080,
+        "retrieval_mode": "hybrid",
+        "tiered_injection": true,
+        "min_similarity": 0.58,
+        "full_span_cap": 4,
+        "pointer_cap": 15,
+        "neighbors": "+-1 (unchanged)",
+        "lexical_arm": false,
+        "claim_rows": 1395
+      },
+      "config_source": "recorded in the traces",
+      "questions_run": 500,
+      "questions_judged": 500,
+      "answer_failed": 0,
+      "judge_models": [
+        "openai/gpt-4o-mini"
+      ],
+      "complete": true,
+      "answer_tokens": {
+        "in": 433773,
+        "out": 76941
+      },
+      "judge_tokens": {
+        "in": 122489,
+        "out": 514
+      },
+      "answer_cost_usd": 1.629144,
+      "judge_cost_usd": 0.01868175,
+      "prefetch_latency_s": {
+        "p50": 0.0584086129674688,
+        "p95": 0.07531919900793582
+      },
+      "embed_latency_s": "not measured yet",
+      "retrieval_completeness": {
+        "questions_with_gold_sessions": 500,
+        "gold_sessions_all_injected": 6,
+        "gold_session_coverage": 0.012,
+        "mean_session_recall": 0.020566666666666667,
+        "mean_turn_recall": 0.003131524008350731
+      },
+      "injected": {
+        "mean_spans": 2.31,
+        "mean_sessions": 2.06,
+        "mean_tokens_est": 526.909
+      },
+      "accuracy": {
+        "overall": 0.07,
+        "by_question_type": {
+          "single-session-user": {
+            "n": 70,
+            "correct": 6,
+            "accuracy": 0.08571428571428572
+          },
+          "multi-session": {
+            "n": 133,
+            "correct": 12,
+            "accuracy": 0.09022556390977443
+          },
+          "single-session-preference": {
+            "n": 30,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "temporal-reasoning": {
+            "n": 133,
+            "correct": 6,
+            "accuracy": 0.045112781954887216
+          },
+          "knowledge-update": {
+            "n": 78,
+            "correct": 7,
+            "accuracy": 0.08974358974358974
+          },
+          "single-session-assistant": {
+            "n": 56,
+            "correct": 4,
+            "accuracy": 0.07142857142857142
+          }
+        }
+      },
+      "model_calls_at_extraction": 0,
+      "judge_file": "sweep_hybrid__judge-gpt-4o-mini.jsonl"
+    }
+  ]
+}

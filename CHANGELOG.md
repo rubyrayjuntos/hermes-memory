@@ -32,6 +32,8 @@ versioning follows [SemVer](https://semver.org/).
   - Empty-dump sha256 `5bc7076f9a2eb0299bf1c820677495c4264920ba588fbb46d14d82a2f3c8c797`; database size after ingest 8,858 MB.
 
   The launch recipe now sets `HERMES_HOME` to an empty directory so `~/.hermes/config.yaml` cannot point the harness at production (the harness refused port 5452 before any connection), adds the CUDA library directories to `LD_LIBRARY_PATH` for the embed server only, and launches long jobs with `nohup setsid`. Ray accepted the ~2 h 3 m result as the ingest timing baseline. QA and accuracy on this ingest are not measured yet. Every number cites its source file on Ray's machine. `ROADMAP.md` records the baseline and marks the 2 h ingest target met.
+- **Docs: Sprint 2 and Sprint 3 wrap-up.** Commits the Sprint 3 baseline (judged by `openai/gpt-4o-2024-08-06` and by `openai/gpt-4o-mini`) and the `vector_k_48` / `hybrid` sweep summary (gpt-4o-mini judged) under `docs/evals/longmemeval/500_run/artifacts/committed/`: [`2026-12-08-sprint3-sweeps-mini-baseline.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-sweeps-mini-baseline.json) and [`2026-12-08-sprint3-baseline-gpt4o.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json). Updates the Sprint 2 and Sprint 3 statuses and the honesty log in `ROADMAP.md`. Only summary numbers are committed. No default, `src/`, or version change.
+
 
 ## [1.1.0] - 2026-12-04
 
