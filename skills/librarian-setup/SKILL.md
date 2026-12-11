@@ -1,7 +1,7 @@
 ---
 name: librarian-setup
 description: "Walks hybrid-age setup; user seeds memory in chat."
-version: 1.1.0
+version: 1.2.1
 author: Ray Swan (rubyrayjuntos)
 license: MIT
 platforms: [linux, macos]
