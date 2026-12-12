@@ -243,6 +243,8 @@ These are the answers the build took. Each can be overridden in review.
 14. Review fix, `date_diff` reads the two named events' own turns: each event phrase is embedded, the owner-scoped nearest user turns (top 12) are scored by shared event tokens, and the date is a date phrase in the naming sentence or the turn timestamp. No quantity row is needed.
 15. Review fix, item match: an item token, or two summary tokens, shared with the question.
 
+16. After the judged run: `quantity_aggregate_routes` (default `["date_diff"]`) limits which routes inject when `quantity_aggregate` is on. count, sum and latest are kept but do not inject until they are listed.
+
 Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](../../../docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json).
 
 ## Changelog
@@ -251,5 +253,6 @@ Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprin
 |---|---|---|---|---|
 | 0.1 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Design only. Event rows in `quantity_span`, state quantities on `claims`, rules at write time, SQL aggregate in prefetch. Compute-aware: no per-turn model call. |
 | 0.2 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Review: `NULLS NOT DISTINCT` on the event unique index (Postgres 17 image). State quantities key by attribute subject so budget and salary stay current together. Retry test covers NULL measures. |
+| 0.5 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Decision 16: only date_diff injects by default (quantity_aggregate_routes). |
 | 0.4 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Review fixes: decisions 11-15 (restatements and running totals, approximations, turn-dated date_diff, summary match). |
 | 0.3 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Implemented behind `quantity_aggregate: false` (V26). Section 7 lists the decisions and the exit file. |
