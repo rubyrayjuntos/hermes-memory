@@ -471,3 +471,18 @@ def test_date_diff_query_keeps_the_two_event_phrases():
 def test_event_date_from_turn(text, expected):
     assert event_date_from_turn(text, ("gardening", "workshop", "herbs", "festival", "bike", "tomato"),
                                 anchor=ANCHOR) == expected
+
+
+@pytest.mark.parametrize("text,subject,value", [
+    ("I've got 1250 followers on Instagram now.", "followers", "1250"),
+    ("I'm now at 600 followers, which is a nice milestone!", "followers", "600"),
+    ("We've got 20 dozen eggs stocked up in the fridge right now.", "dozen eggs", "20"),
+    ("I just reached 500 followers last week.", "followers", "500"),
+])
+def test_wider_state_counts(text, subject, value):
+    states = [q for q in extract_quantities(text) if q["kind"] == "state"]
+    assert [(st["subject"], st["verb"], st["object"]) for st in states] == [(subject, "count_is", value)]
+
+
+def test_state_count_skips_units_and_times():
+    assert [q for q in extract_quantities("I've got 2 hours left before the show.") if q["kind"] == "state"] == []
