@@ -1,5 +1,6 @@
 """Prefetch with quantity_aggregate (spec 2026-12-03 §3.4, §4.5). No database: fake store."""
 from __future__ import annotations
+import pytest
 
 from decimal import Decimal
 
@@ -143,3 +144,68 @@ async def test_date_diff_embeds_the_two_event_phrases_and_reads_turn_dates():
     assert owner == "agent-a" and n == 2 and len(phrases) == 2
     assert provider.embedder.batches and provider.embedder.batches[0][1] is True
     assert '<aggregate op="date_diff"' in block and 'value="6"' in block
+
+
+# --- only the enabled routes inject (default: date_diff only) ------------------------------------
+
+def test_quantity_aggregate_routes_defaults_to_date_diff_only():
+    assert list(HybridAgeConfig().quantity_aggregate_routes) == ["date_diff"]
+
+
+def test_quantity_aggregate_routes_reads_from_yaml_and_drops_unknown(tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    home.mkdir()
+    (home / "config.yaml").write_text(
+        "hybrid_age:\n  quantity_aggregate: true\n  quantity_aggregate_routes: [date_diff, sum, bogus]\n"
+        "  dsn: postgres://x@h/db_eval\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HYBRID_AGE_DSN", "postgres://x@h/db_eval")
+    monkeypatch.chdir(tmp_path)
+    assert list(load_config().quantity_aggregate_routes) == ["date_diff", "sum"]
+
+
+def test_quantity_aggregate_routes_reads_a_comma_string(tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    home.mkdir()
+    (home / "config.yaml").write_text(
+        "hybrid_age:\n  quantity_aggregate_routes: \"date_diff, count\"\n  dsn: postgres://x@h/db_eval\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HYBRID_AGE_DSN", "postgres://x@h/db_eval")
+    monkeypatch.chdir(tmp_path)
+    assert list(load_config().quantity_aggregate_routes) == ["date_diff", "count"]
+
+
+@pytest.mark.parametrize("question", [
+    "How many times did I ride Space Mountain?",
+    "How much did I spend on coffee in total?",
+    "How many hours did I spend playing games in total?",
+    "How many bikes do I currently have?",
+])
+async def test_disabled_routes_issue_no_aggregate_and_match_flag_off(question):
+
+    store = _Store()
+    on = await _provider(store, quantity_aggregate=True)._aprefetch(question)
+    off = await _provider(_Store())._aprefetch(question)
+    assert store.aggregate_calls == []
+    assert on == off
+    assert "<aggregate" not in on
+
+
+async def test_date_diff_still_injects_by_default_when_the_flag_is_on():
+    class _DateStore(_Store):
+        async def date_diff_from_turns(self, owner, query, vec_literals):
+            return AggregateResult(route="date_diff", item="workshop tomato", value=Decimal(6), unit="day",
+                                   rows=2, span_ids=(7, 9))
+
+    block = await _provider(_DateStore(), quantity_aggregate=True)._aprefetch(
+        "How many days passed between the day I attended the workshop and the day I planted tomatoes?")
+    assert '<aggregate op="date_diff"' in block and 'value="6"' in block
+
+
+async def test_enabling_count_route_restores_its_line():
+    store = _Store()
+    block = await _provider(store, quantity_aggregate=True,
+                            quantity_aggregate_routes=["date_diff", "count"])._aprefetch(
+        "How many times did I ride Space Mountain?")
+    assert store.aggregate_calls == [("agent-a", "count")]
+    assert '<aggregate op="count"' in block
