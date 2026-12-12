@@ -82,28 +82,57 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate PR and checkout branch
+        id: validate
         if: ${{ steps.pr.outputs.number != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           PR="${{ steps.pr.outputs.number }}"
+          # Later steps run only when proceed=true, so every skip below is a
+          # clean no-op (job succeeds) instead of letting the agent run on the
+          # default-branch checkout.
+          # Guard: nothing to fix on a closed or merged PR, and its head branch
+          # is usually deleted, which made `gh pr checkout` fail with
+          # "couldn't find remote ref".
+          STATE=$(gh pr view "$PR" --json state --jq .state)
+          if [ "$STATE" != "OPEN" ]; then
+            echo "::notice::Skipping PR #$PR: state is $STATE (autofix only applies to open PRs)."
+            exit 0
+          fi
           # Guard: skip forks (no secrets, untrusted code with write+MODEL_API_KEY)
           IS_FORK=$(gh pr view "$PR" --json isCrossRepository --jq .isCrossRepository)
           if [ "$IS_FORK" = "true" ]; then
             echo "::notice::Skipping fork PR #$PR (same-repo only for secrets+write)."
             exit 0
           fi
+          # Guard: open PR whose head branch was deleted.
+          HEAD_REF=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          # ls-remote --exit-code returns 2 when the ref is missing; any other
+          # non-zero status is a real error (network/auth) and should fail loudly.
+          set +e
+          git ls-remote --exit-code --heads origin "refs/heads/$HEAD_REF" > /dev/null
+          LS_RC=$?
+          set -e
+          if [ "$LS_RC" -eq 2 ]; then
+            echo "::notice::Skipping PR #$PR: head branch '$HEAD_REF' no longer exists on origin."
+            exit 0
+          elif [ "$LS_RC" -ne 0 ]; then
+            echo "::error::git ls-remote failed (exit $LS_RC) while checking head branch '$HEAD_REF'."
+            exit "$LS_RC"
+          fi
           gh pr checkout "$PR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git status --short
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
 
       - name: Gate — skip if MODEL_API_KEY not set
-        if: ${{ env.MODEL_API_KEY == '' }}
+        if: ${{ steps.validate.outputs.proceed == 'true' && env.MODEL_API_KEY == '' }}
         run: echo "::notice::MODEL_API_KEY not set — skipping autofix (set via gh secret set MODEL_API_KEY)."
 
       - uses: anomalyco/opencode/github@a3b97d9090ccf4aa9ac32268486283e3131e36b4 # github-v1.2.25
-        if: ${{ steps.pr.outputs.number != '' && env.MODEL_API_KEY != '' }}
+        if: ${{ steps.validate.outputs.proceed == 'true' && env.MODEL_API_KEY != '' }}
         env:
           MODEL_API_KEY: ${{ env.MODEL_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
