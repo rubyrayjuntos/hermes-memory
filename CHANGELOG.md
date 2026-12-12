@@ -6,6 +6,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
 Sprint 4 (**partial**: typed quantity facts, date_diff-only aggregate injection; ROADMAP item 5), behind a new flag that defaults **off**: `quantity_aggregate: false`. With the flag off, prefetch output is byte-identical to the Sprint 3 reference on all 500 LongMemEval questions (`off_pre.byte_identical_to_reference` 500/500 in [`2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json)). Defaults are unchanged: `retrieval_mode` vector, `vector_k` 12, injection cap 1080, `min_similarity` 0.58, `tiered_injection` true.
 
 ### Added
@@ -35,6 +37,14 @@ Sprint 4 (**partial**: typed quantity facts, date_diff-only aggregate injection;
 - **Sparse rules.** Approximations stored; first-person past clause inside a question; "a week and a half", "two and a half weeks", "half an hour"; unit price times a stated quantity; the item borrows earlier clauses and the previous sentence; generic verbs ("remember", "costed") dropped from items; "last Tuesday" dates; wider state counts ("I've got 1250 followers", "I'm now at 600 followers", "reached 500 followers"). The item match also accepts two shared summary tokens.
 - **date_diff from the named turns.** The router keeps the two event phrases; prefetch embeds them and `Store.date_diff_from_turns` takes, per phrase, the owner-scoped nearest user turns (top 12) and the one that names the event, then reads a date phrase in that sentence or the turn timestamp. Turn text is read in memory only. Falls back to quantity rows without an embedder. Tests: `test_date_diff_reads_turn_dates_when_the_turns_carry_no_number`, `test_event_date_from_turn`, `test_date_diff_embeds_the_two_event_phrases_and_reads_turn_dates`.
 - **Harness.** `lme_generate_tiered.py --qids-file` answers only listed question ids; the exit runner times `date_diff` and embeds the previous run's counts (`previous_run`).
+
+### Also in this release (CI fixes merged since v1.2.1)
+- **#159 — `pr-review-autofix` resolves the pull request on `workflow_run`.** The workflow sets `GH_REPO`, because `gh pr list` ran before checkout and could not find the repository.
+- **#160 — `pr-review-autofix` skips cleanly when the pull request is closed or merged, comes from a fork, or its branch is deleted.** A `proceed` output gates the later steps.
+- **#161 — Sprint 4 (partial): typed quantity facts, date_diff-only aggregate injection, default off.** The Sprint 4 changes described above, squash-merged on 2026-12-12.
+
+### Release scope
+- v1.3.0 ships Sprint 4 **partially**. `quantity_aggregate` defaults off and `quantity_aggregate_routes` defaults to `[date_diff]`. ROADMAP item 5 stays **open**; item 5b covers making the count, sum, duration and latest routes accurate enough to inject again.
 
 ### Exit numbers (all from [`2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json); "before" is `previous_run` in the same file, commit cf9d596)
 - Rules backfill of `hermes_memory_eval_lme500_v25` only: event rows 4,629 before, 5,809 after; turns with quantities 3,822 before, 4,766 after; state claims written 79 before, 137 after (124 current). 117,756 user turns scanned, 21.3 s.
