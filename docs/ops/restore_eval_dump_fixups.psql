@@ -1,0 +1,34 @@
+-- Fix-ups after pg_restore of an eval dump (hermes_memory_eval_*) into a fresh database.
+-- Eval databases only. Found restoring hermes_memory_eval_lme500_v25-after-ingest.dump on 2026-12-12.
+--
+-- 1. Apache AGE 1.6 requires ag_graph.graphid to equal the graph schema's pg_namespace oid. pg_restore
+--    recreates the schema with a new oid but restores the old graphid, so cypher() fails with
+--    "graph with oid N does not exist" and the vid indexes on non-empty labels (Session, Turn) fail.
+--    This remaps the graph id and rebuilds every vid index on the new oid.
+-- 2. The two HNSW indexes fail in a container with a small /dev/shm ("could not resize shared memory
+--    segment"): build them without parallel workers.
+--
+-- Usage: docker exec -i <container> psql -U hermes -d <eval db> -v ON_ERROR_STOP=1 -v old_oid=<graphid in the dump> < this file
+BEGIN;
+SELECT set_config('hm.old_oid', :'old_oid', true);
+DO $$
+DECLARE old_oid oid := current_setting('hm.old_oid')::oid; new_oid oid; r record;
+BEGIN
+  SELECT oid INTO new_oid FROM pg_namespace WHERE nspname = 'hermes_knowledge';
+  IF new_oid = old_oid THEN RETURN; END IF;
+  ALTER TABLE ag_catalog.ag_label DROP CONSTRAINT fk_graph_oid;
+  UPDATE ag_catalog.ag_graph SET graphid = new_oid WHERE name = 'hermes_knowledge' AND graphid = old_oid;
+  UPDATE ag_catalog.ag_label SET graph = new_oid WHERE graph = old_oid;
+  ALTER TABLE ag_catalog.ag_label ADD CONSTRAINT fk_graph_oid FOREIGN KEY (graph) REFERENCES ag_catalog.ag_graph(graphid);
+  FOR r IN SELECT schemaname, indexname, indexdef FROM pg_indexes WHERE indexdef LIKE '%(' || old_oid || ')::oid%' LOOP
+    EXECUTE format('DROP INDEX %I.%I', r.schemaname, r.indexname);
+    EXECUTE replace(r.indexdef, '(' || old_oid || ')::oid', '(' || new_oid || ')::oid');
+  END LOOP;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS idx_session_vid ON hermes_knowledge."Session" USING btree (ag_catalog.age_id(ag_catalog._agtype_build_vertex(id, ag_catalog._label_name((%s)::oid, id), properties)))', new_oid);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS idx_turn_vid ON hermes_knowledge."Turn" USING btree (ag_catalog.age_id(ag_catalog._agtype_build_vertex(id, ag_catalog._label_name((%s)::oid, id), properties)))', new_oid);
+END $$;
+COMMIT;
+SET max_parallel_maintenance_workers = 0;
+SET maintenance_work_mem = '3GB';
+CREATE INDEX IF NOT EXISTS idx_conversations_embedding ON public.conversations USING hnsw (embedding public.vector_cosine_ops) WITH (m='16', ef_construction='64');
+CREATE INDEX IF NOT EXISTS semantic_edge_src_vec_hnsw ON public.semantic_edge USING hnsw (e_src_vec public.vector_cosine_ops) WITH (m='16', ef_construction='64');

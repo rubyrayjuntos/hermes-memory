@@ -739,6 +739,9 @@ docker exec hermes-eval-lme500-v102 pg_dump -U hermes -Fc hermes_memory_eval_lme
   > "$HOME/hermes-memory-backups/hermes_memory_eval_lme500_v102-after-ingest.dump"
 ```
 
+
+Restoring this dump into a fresh database (`DROP DATABASE`, `CREATE DATABASE`, `pg_restore`) leaves 4 errors on 2026-12-12. Run [`docs/ops/restore_eval_dump_fixups.psql`](../../../ops/restore_eval_dump_fixups.psql) afterwards with `-v old_oid=<ag_graph.graphid>` (1809184 for the v25 dump). It remaps the AGE graph id to the new schema oid, rebuilds the vid indexes, and builds the two HNSW indexes without parallel workers. Check: flag-off `lme_quantity_exit.py run --phase off_pre` is 500/500 byte-identical to the Sprint 3 reference.
+
 ### 4f. Old one-process path (~20 h, derived)
 
 Still supported. It runs without the cache, shards or settings above:
