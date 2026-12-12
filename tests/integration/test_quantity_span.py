@@ -150,6 +150,19 @@ async def test_three_event_rows_sum_to_3_where_a_claim_key_would_be_1(store, db_
     assert r.value == Decimal(3) and r.rows == 3
 
 
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_how_long_total_reports_in_the_largest_stored_unit(store, db_pool, clean_hermes_test_db):
+    a = await _span_with(store, db_pool, "alice", 1, "It took me 2 weeks to finish the jigsaw puzzle.")
+    b = await _span_with(store, db_pool, "alice", 2, "The second jigsaw puzzle took 3 days.", session="s2")
+    await _write(db_pool, a, "It took me 2 weeks to finish the jigsaw puzzle.")
+    await _write(db_pool, b, "The second jigsaw puzzle took 3 days.")
+    r = await store.aggregate_quantities(
+        "alice", classify_aggregate("How long did the jigsaw puzzles take me in total?"))
+    assert r.unit == "week" and r.rows == 2
+    assert abs(r.value - Decimal(17) / Decimal(7)) < Decimal("0.0001")
+
+
 @pytest.mark.asyncio
 async def test_duration_sum_converts_to_the_question_unit(store, db_pool, clean_hermes_test_db):
     a = await _span_with(store, db_pool, "alice", 1, "I spent 2 hours playing Celeste.")

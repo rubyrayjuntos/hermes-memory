@@ -123,10 +123,15 @@ async def aggregate_quantities_on_conn(conn, owner: str, query: AggregateQuery) 
             return _empty(query, target)
         row = await conn.fetchrow(
             f"SELECT SUM(amount * CASE unit WHEN 'minute' THEN 1 WHEN 'hour' THEN 60 WHEN 'day' THEN 1440 "
-            f"WHEN 'week' THEN 10080 END) AS v, count(*) AS n, array_agg(span_id ORDER BY span_id) AS spans "
+            f"WHEN 'week' THEN 10080 END) AS v, count(*) AS n, array_agg(span_id ORDER BY span_id) AS spans, "
+            f"max(CASE unit WHEN 'minute' THEN 1 WHEN 'hour' THEN 60 WHEN 'day' THEN 1440 "
+            f"WHEN 'week' THEN 10080 END) AS largest "
             f"FROM quantity_span WHERE owner = $1 AND state = 'live' "
             f"AND unit IN ('minute', 'hour', 'day', 'week') AND amount IS NOT NULL AND {_ITEM_MATCH}",
             owner, tokens)
+        if query.target_unit is None and row is not None and row["largest"] is not None:
+            # "how long ... in total" names no unit: report in the largest unit the rows used.
+            target = next(u for u, per in MINUTES_PER.items() if per == row["largest"])
         res = _result(query, row, target)
         if res.value is None:
             return res

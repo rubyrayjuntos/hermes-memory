@@ -220,12 +220,12 @@ def test_extractor_is_deterministic():
 
 @pytest.mark.parametrize("question,route", [
     ("How many times did I ride Space Mountain?", "count"),
-    ("How often did I go bowling?", "count"),
+    ("How often did I go bowling?", "lookup"),
     ("How much total money have I spent on bike-related expenses?", "sum"),
     ("How many hours have I spent playing games in total?", "sum"),
     ("How many days did I spend on camping trips this year?", "sum"),
     ("How many days passed between my dentist visit and my eye exam?", "date_diff"),
-    ("How many days did it take for my backpack to arrive after I bought it?", "date_diff"),
+    ("How many days did it take for my backpack to arrive after I bought it?", "lookup"),
     ("What is my budget now?", "latest"),
     ("How many bikes do I currently have?", "latest"),
     ("What did I name my cat?", "lookup"),
@@ -255,6 +255,51 @@ def test_date_diff_splits_two_items():
     q = classify_aggregate("How many days passed between my dentist visit and my eye exam?")
     assert len(q.items) == 2
     assert "dentist" in q.items[0] and "eye" in q.items[1]
+
+
+# Precision tuning from the Sprint 4 ablation (spec 3.4 "tune only by the ablation"). The questions
+# below are paraphrases written for this test, not benchmark text.
+@pytest.mark.parametrize("question", [
+    "How much more did the repair cost than the first estimate?",
+    "How much will I save if I take the bus instead of a cab?",
+    "How much did I pay for each candle I bought for my team?",
+    "How many weeks ago did I go to the pottery class?",
+    "How many hours do I usually work in a typical week?",
+    "How much did I make at the craft fair on my most recent visit?",
+    "How many paintings have I finished since I started again two weeks ago?",
+    "How many plants do I own?",
+    "How many chapters of the course have I completed so far?",
+    "How long had I been running when I signed up for the race?",
+    "What is the difference between the rent and the deposit?",
+    "How much discount do I get at the bakery?",
+    "How many days a week do I go swimming?",
+    "How many years in total did I spend at university and grad school?",
+    "What is the total number of months I lived in Denver and Boise?",
+    "How many months passed between my move and my first promotion?",
+    "How many weeks had I been knitting when I joined the guild?",
+])
+def test_router_sends_comparisons_rates_and_distinct_counts_to_lookup(question):
+    assert classify_aggregate(question).route == "lookup"
+
+
+def test_router_count_route_is_event_times_only():
+    assert classify_aggregate("How many times did I go to the climbing gym?").route == "count"
+    assert classify_aggregate("How many climbing gym sessions did I go to?").route == "lookup"
+
+
+def test_router_how_long_needs_a_total_cue_and_leaves_the_unit_to_the_rows():
+    q = classify_aggregate("How long did I spend on the two puzzles combined?")
+    assert q.route == "sum" and q.unit_class == "duration" and q.target_unit is None
+    assert classify_aggregate("How long did I spend on the puzzle?").route == "lookup"
+
+
+def test_router_date_diff_needs_two_named_events():
+    assert classify_aggregate("How many days passed since I bought the lamp?").route == "lookup"
+
+
+def test_unit_price_with_each_abstains():
+    assert _events("I bought 6 mugs at $12 each.") == []
+    assert _events("The tickets were $20 apiece.") == []
 
 
 def test_lookup_has_no_items():

@@ -95,6 +95,8 @@ _RATE_AFTER = re.compile(r"^\s*(?:a|an|per|every|each)\s+(?:day|week|month|year|
                          re.IGNORECASE)
 _RELATIVE_AFTER = re.compile(r"^\s*(?:ago|later|earlier|before|after|from now|old)\b", re.IGNORECASE)
 _EVERY_BEFORE = re.compile(r"\b(?:every|each|per)\s*$", re.IGNORECASE)
+_UNIT_PRICE_AFTER = re.compile(
+    r"^\s*(?:each|apiece|a piece|per\b|an?\s+(?:hour|night|person|piece|ticket|head|pop|unit))\b", re.IGNORECASE)
 
 _ISO_DATE = re.compile(r"\b(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})\b")
 _MONTH_DATE = re.compile(
@@ -327,6 +329,8 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) 
         a, b = m.start(), m.end()
         if not _free(taken, a, b) or _blocked(sentence, a):
             continue
+        if _RATE_AFTER.match(sentence[b:]) or _UNIT_PRICE_AFTER.match(sentence[b:]):
+            continue  # "$12 each", "$20 a night" are prices per unit, not one spend
         num = m["num"] or m["num2"] or m["num3"]
         amount = _to_decimal(num + (m["cents"] or m["cents2"] or m["cents3"] or ""))
         if amount is None:
@@ -403,10 +407,19 @@ _DATE_DIFF_RE = re.compile(
 _LATEST_RE = re.compile(r"\b(?:currently|right now|now|these days|latest|at the moment|at present)\b",
                         re.IGNORECASE)
 _LATEST_OPENER = re.compile(r"\b(?:how many|how much|what(?:'s| is| was) my|what are my)\b", re.IGNORECASE)
-_SUM_RE = re.compile(
-    r"\b(?:how much|total|in total|altogether|combined|in all|how long)\b"
-    r"|\bhow many (?:hours|minutes|days|weeks)\b", re.IGNORECASE)
-_COUNT_Q_RE = re.compile(r"\b(?:how many|number of|how often)\b", re.IGNORECASE)
+# Precision tuning from the Sprint 4 ablation (spec 3.4: "tune only by the ablation"). Comparisons,
+# rates, relative dates and "most recent" are not sums; distinct-thing counts ("how many plants")
+# are not event counts. Those stay on today's vector path.
+_NOT_AGGREGATE_Q = re.compile(
+    r"\b(?:more|less|fewer|difference|compared?|cheaper|save|saved|saving|savings|discount|each|apiece"
+    r"|per|average|typical|typically|usually|ago|most recent|last time|first time|percent|percentage"
+    r"|when|years|months|a (?:day|week|month|year))\b",
+    re.IGNORECASE)
+_TOTAL_CUE = re.compile(r"\b(?:total|in total|altogether|combined|in all|all together)\b", re.IGNORECASE)
+_HOW_LONG = re.compile(r"\bhow (?:long|much time)\b", re.IGNORECASE)
+_DURATION_Q = re.compile(r"\bhow many (hours|minutes|days|weeks)\b", re.IGNORECASE)
+_MONEY_SUM_Q = re.compile(r"\b(?:how much|total)\b", re.IGNORECASE)
+_COUNT_Q_RE = re.compile(r"\b(?:how many|number of) times\b", re.IGNORECASE)
 _MONEY_Q = re.compile(r"\b(?:money|spend|spent|cost|costs|pay|paid|raise|raised|price|dollars?|earn|earned"
                       r"|budget|salary|expenses?|bucks|save|saved)\b|\$", re.IGNORECASE)
 _UNIT_Q = re.compile(r"\b(hours?|minutes?|days?|weeks?)\b", re.IGNORECASE)
@@ -461,27 +474,32 @@ def classify_aggregate(question: str) -> AggregateQuery:
     words = _q_tokens(q)
     tokens = token_variants(words)
     item = " ".join(words)
+    if re.search(r"\bhow many (?:months|years)\b", q, re.IGNORECASE):
+        return AggregateQuery("lookup")  # no month/year unit in the closed list
     if _DATE_DIFF_RE.search(q):
-        items: tuple[tuple[str, ...], ...] = ()
         m = _BETWEEN.search(q)
-        if m:
-            items = tuple(token_variants(_q_tokens(part)) for part in (m["a"], m["b"]))
+        if not m:
+            return AggregateQuery("lookup")
+        items = tuple(token_variants(_q_tokens(part)) for part in (m["a"], m["b"]))
+        if not all(items):
+            return AggregateQuery("lookup")
         return AggregateQuery("date_diff", tokens, "date", target or "day", items, item)
+    if _NOT_AGGREGATE_Q.search(q):
+        return AggregateQuery("lookup")
     if _LATEST_RE.search(q) and _LATEST_OPENER.search(q):
         unit_class = "money" if _MONEY_Q.search(q) and "how many" not in q.lower() else "count"
         return AggregateQuery("latest", tokens, unit_class, item=item)
-    if _SUM_RE.search(q):
-        if unit_m and re.search(r"\bhow (?:many|long)\b", q, re.IGNORECASE):
-            return AggregateQuery("sum", tokens, "duration", target, item=item)
-        if re.search(r"\bhow long\b", q, re.IGNORECASE):
-            return AggregateQuery("sum", tokens, "duration", "hour", item=item)
-        if _MONEY_Q.search(q):
-            return AggregateQuery("sum", tokens, "money", item=item)
-        if _COUNT_Q_RE.search(q):
-            return AggregateQuery("count", tokens, "count", item=item)
-        return AggregateQuery("sum", tokens, "money", item=item)
+    duration = _DURATION_Q.search(q)
+    if duration:
+        return AggregateQuery("sum", tokens, "duration", UNIT_OF[duration.group(1).lower()], item=item)
+    if _HOW_LONG.search(q):
+        if _TOTAL_CUE.search(q):
+            return AggregateQuery("sum", tokens, "duration", None, item=item)
+        return AggregateQuery("lookup")
     if _COUNT_Q_RE.search(q):
         return AggregateQuery("count", tokens, "count", item=item)
+    if _MONEY_Q.search(q) and _MONEY_SUM_Q.search(q):
+        return AggregateQuery("sum", tokens, "money", item=item)
     return AggregateQuery("lookup")
 
 
