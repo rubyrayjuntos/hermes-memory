@@ -912,3 +912,24 @@ python3 scripts/lme_generate_tiered.py --arm quantity_aggregate --qids-file "$LM
 python3 scripts/lme_judge.py --arm quantity_aggregate --judge-cap-usd 0.10
 ```
 
+
+## Sprint 4b: rules v2 exit (free) and the judged arm (paid)
+
+Eval database only. Rules v2 rows replace the v1 rows: delete the eval database's `quantity_span` rows, then backfill. State claims are rewritten idempotently; check that `state_claims_current` is unchanged.
+
+```bash
+python3 scripts/quantity_backfill.py --dsn "$HYBRID_AGE_DSN" --out "$LME_ARTIFACT_DIR/backfill_stats_v2.json"
+cd docs/evals/longmemeval/500_run/scripts
+python3 lme_quantity_exit.py run --phase off_post                                      # flag off, vs the Sprint 3 reference
+python3 lme_quantity_exit.py run --phase on --routes date_diff,count,sum,latest        # score every route
+python3 lme_quantity_exit.py summarize --out ../artifacts/committed/2026-12-12-sprint4b-quantity-exit.json \
+  --judge-file ../artifacts/baseline-v25/lme_judged/tiered_on.jsonl --backfill-json "$LME_ARTIFACT_DIR/backfill_stats_v2.json" \
+  --reference-trace "$LME_REFERENCE_TRACE" --previous-json <the Sprint 4 all-routes counts> --git-sha "$(git rev-parse --short HEAD)"
+```
+
+Paid, needs Ray's go: only the count/sum questions whose bytes are new under `quantity_aggregate_4b` (`judged_accuracy_flag_on.judged_question_ids`; 6 questions, estimate $0.0313):
+
+```bash
+python3 lme_generate_tiered.py --arm quantity_aggregate_4b --qids-file "$LME_ARTIFACT_DIR/judged_qids_4b.txt" --answer-cap-usd 0.05
+python3 lme_judge.py --arm quantity_aggregate_4b --judge-cap-usd 0.02
+```

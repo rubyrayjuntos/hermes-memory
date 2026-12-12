@@ -245,6 +245,13 @@ These are the answers the build took. Each can be overridden in review.
 
 16. After the judged run: `quantity_aggregate_routes` (default `["date_diff"]`) limits which routes inject when `quantity_aggregate` is on. count, sum and latest are kept but do not inject until they are listed.
 
+17. Sprint 4b, abstain over a wrong total: a count or sum injects nothing when a named item ("A and B", "A, B and C") has no matching row, or when a total over several things ("in total", "combined", "across all") rests on one row. A count, sum or latest miss injects nothing, so its prefetch bytes equal flag off. A date_diff miss keeps the `no stored quantity` line.
+18. Sprint 4b, item match (replaces decision 15 for count and sum): a row names an item when its item words or summary hold two of that item's words, or one for a one-word item. A trailing "for X" or "at X" phrase in the question is context and never matches on its own. Tried and rejected: a past-tense and -ing lemma ("raised" for "raise"). On the eval it added two wrong totals and no exact match.
+19. Sprint 4b, dedupe: running totals are ordered by the stated date, then the session time. An event with the same value and item as the kept running total collapses into it. "last time" is a recap cue.
+20. Sprint 4b, rules v2 (`QUANTITY_RULES_VERSION = "2"`, event rows only; state claims keep the v1 rules so claims do not churn): "used to", "each time", "every time", "can" and "could" in the number's clause make a habit or a plan, not an event. "in the last N weeks" and "over the past N days" are windows, not durations.
+21. Sprint 4b, router: "exceed" questions are lookup, and "number of days, hours, minutes or weeks" is a duration sum.
+22. Sprint 4b, routes: `quantity_aggregate_routes` also accepts `sum_money` and `sum_duration`. The default stays `["date_diff"]` until a judged run shows no question type dropping. Exit file: [`2026-12-12-sprint4b-quantity-exit.json`](../../../docs/evals/longmemeval/500_run/artifacts/committed/2026-12-12-sprint4b-quantity-exit.json).
+
 Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](../../../docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json).
 
 ## Changelog
@@ -253,6 +260,7 @@ Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprin
 |---|---|---|---|---|
 | 0.1 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Design only. Event rows in `quantity_span`, state quantities on `claims`, rules at write time, SQL aggregate in prefetch. Compute-aware: no per-turn model call. |
 | 0.2 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Review: `NULLS NOT DISTINCT` on the event unique index (Postgres 17 image). State quantities key by attribute subject so budget and salary stay current together. Retry test covers NULL measures. |
+| 0.6 | 2026-12-03 | 2026-12-12 | Grok Bot (Sprint 4b) | Decisions 17-22: abstain over a wrong total, item and context match, dedupe, rules v2, per-kind sum routes. |
 | 0.5 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Decision 16: only date_diff injects by default (quantity_aggregate_routes). |
 | 0.4 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Review fixes: decisions 11-15 (restatements and running totals, approximations, turn-dated date_diff, summary match). |
 | 0.3 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Implemented behind `quantity_aggregate: false` (V26). Section 7 lists the decisions and the exit file. |

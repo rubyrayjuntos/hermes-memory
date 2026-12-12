@@ -384,7 +384,18 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 5b. Sprint 4b: make sum/count/latest accurate enough to inject
 
-**Follow-up to item 5. Open.**
+**Follow-up to item 5. In progress.**
+
+**Sprint 4b status (2026-12-12): steps 1–2 done, step 3 awaiting Ray's go.** Branch `feat/sprint4b-quantity-routes`. Exact SQL match, before → after ([`2026-12-12-sprint4b-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-12-sprint4b-quantity-exit.json), `previous_run.aggregate_routes` → `aggregate_routes`):
+
+| Route | Exact match | Injected but wrong |
+|---|---|---|
+| count | 1/7 → 2/7 | 3 → 1 |
+| sum_money | 6/16 → 7/15 | 8 → 1 |
+| sum_duration | 1/17 → 3/17 | 11 → 1 |
+| latest | 2/9 → 2/9 | 2 → 2 (not proposed) |
+
+Proposed for the judged run: `quantity_aggregate_4b` (date_diff, count, sum_money, sum_duration). It answers and judges only the 6 questions with new bytes, estimate $0.0313 (`judged_accuracy_flag_on`). Every other question carries its existing judgment by `injected_sha256`. The default stays `[date_diff]` until that run shows no question type dropping.
 
 **Goal.** Make the dormant count, sum (money), duration and latest routes accurate enough to add back to `quantity_aggregate_routes`, and cover distinct-thing counts, implicit single events, and running totals of two different things.
 
