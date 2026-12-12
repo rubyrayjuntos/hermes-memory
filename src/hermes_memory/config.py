@@ -103,10 +103,16 @@ class HybridAgeConfig:
     # count / sum / date_diff / latest questions get one <aggregate/> line
     # carved from the existing injection cap (never added to it).
     quantity_aggregate: bool = False
+    # Which aggregate routes may inject when quantity_aggregate is on. Default: date_diff only.
+    # The judged 65-question run (2026-12-11) found date_diff 9 -> 11 correct, but sum_duration
+    # 10 -> 8 and sum_money 12 -> 11, so count / sum / latest keep today's bytes until improved.
+    # Their router, SQL and rows stay; list them here to turn them back on.
+    quantity_aggregate_routes: tuple[str, ...] = ("date_diff",)
     _raw: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 MEMORY_SCOPES = ("shared", "session")
+QUANTITY_AGGREGATE_ROUTES = ("count", "sum", "date_diff", "latest")
 SHARED_AGENT_IDENTITY = "default"
 
 
@@ -367,6 +373,12 @@ def load_config(config_path: Optional[str] = None) -> HybridAgeConfig:
     if isinstance(raw.get("quantity_aggregate"), str):
         cfg.quantity_aggregate = raw["quantity_aggregate"].strip().lower() in ("1", "true", "yes", "on")
 
+    routes_raw = raw.get("quantity_aggregate_routes")
+    if routes_raw is not None:
+        items = routes_raw.split(",") if isinstance(routes_raw, str) else list(routes_raw or [])
+        cfg.quantity_aggregate_routes = tuple(
+            r for r in (str(x).strip().lower() for x in items) if r in QUANTITY_AGGREGATE_ROUTES)
+
     if raw.get("memory_scope") is not None:
         scope = str(raw["memory_scope"]).strip().lower()
         if scope in MEMORY_SCOPES:
@@ -566,6 +578,14 @@ CONFIG_SCHEMA_FIELDS = [
         "required": False,
         "default": False,
         "type": "boolean",
+    },
+    {
+        "key": "quantity_aggregate_routes",
+        "description": "Aggregate routes that may inject when quantity_aggregate is on: any of count, sum, date_diff, latest. Default date_diff only; the judged run found sum_duration and sum_money worse.",
+        "secret": False,
+        "required": False,
+        "default": ["date_diff"],
+        "type": "list",
     },
     {
         "key": "full_span_cap",

@@ -1,8 +1,9 @@
 """Prefetch with quantity_aggregate (spec 2026-12-03 §3.4, §4.5). No database: fake store."""
 from __future__ import annotations
-import pytest
 
 from decimal import Decimal
+
+import pytest
 
 from hermes_memory.config import HybridAgeConfig, load_config
 from hermes_memory.provider import HybridAgeMemoryProvider
@@ -82,7 +83,9 @@ async def test_flag_off_issues_no_aggregate_and_bytes_match_today():
 
 async def test_flag_on_count_question_injects_aggregate_inside_the_cap():
     store = _Store()
-    block = await _provider(store, quantity_aggregate=True)._aprefetch(
+    # count is off by default (quantity_aggregate_routes); enable it to test the line itself.
+    block = await _provider(store, quantity_aggregate=True,
+                            quantity_aggregate_routes=["date_diff", "count"])._aprefetch(
         "How many times did I ride Space Mountain?")
     assert store.aggregate_calls == [("agent-a", "count")]
     assert '<aggregate op="count"' in block and 'value="3"' in block and 'spans="101,102"' in block
@@ -108,7 +111,9 @@ async def test_aggregate_line_carves_the_excerpt_budget_not_grows_it():
 
 async def test_empty_aggregate_still_attaches_excerpts():
     store = _Store(value=None)
-    block = await _provider(store, quantity_aggregate=True)._aprefetch("How much did I spend on coffee in total?")
+    block = await _provider(store, quantity_aggregate=True,
+                            quantity_aggregate_routes=["date_diff", "sum"])._aprefetch(
+        "How much did I spend on coffee in total?")
     assert 'value="none"' in block and "no stored quantity" in block
     assert "<span " in block
 

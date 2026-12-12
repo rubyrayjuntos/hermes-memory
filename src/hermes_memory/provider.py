@@ -1654,6 +1654,9 @@ class HybridAgeMemoryProvider(MemoryProvider):
         aq = classify_aggregate(query)
         if aq.route == "lookup":
             return ""
+        enabled = getattr(self.config, "quantity_aggregate_routes", ("date_diff",)) or ()
+        if aq.route not in tuple(enabled):
+            return ""  # a disabled route keeps today's bytes (count / sum / latest by default)
         fetch = getattr(self.store, "aggregate_quantities", None)
         if not callable(fetch):
             return ""
