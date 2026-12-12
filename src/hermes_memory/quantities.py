@@ -138,9 +138,11 @@ _STATE_AMOUNT = re.compile(
     r"(?P<val>-?\$\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?![\d,]*\s?(?:k|m|million|billion|thousand)\b)",
     re.IGNORECASE)
 _STATE_COUNT = re.compile(
-    rf"\bI\s+(?:currently\s+|now\s+|still\s+)?(?:have|own)\s+(?P<n>{_NUM})\s+"
+    rf"\b(?:(?:I|we)(?:'ve|\s+have)?\s+(?:currently\s+|now\s+|still\s+|just\s+)?(?:have|own|got|reached)"
+    rf"|(?:I'?m|I\s+am|we'?re|we\s+are)\s+(?:now\s+)?at)\s+(?P<n>{_NUM})\s+"
     r"(?P<noun>[a-z][a-z\-]*(?:\s+[a-z][a-z\-]*){0,1})\b",
     re.IGNORECASE)
+_STATE_NOUN_SKIP = frozenset(UNIT_OF) | {"times", "time", "dollars", "dollar", "bucks", "usd", "percent"}
 
 
 def _to_decimal(raw: str) -> Optional[Decimal]:
@@ -349,6 +351,8 @@ def _states_in(sentence: str, s_off: int, taken: list[tuple[int, int]]) -> list[
             continue
         n = _to_decimal(m["n"])
         noun = " ".join(_content_tokens(m["noun"]))
+        if m["noun"].split()[0].lower() in _STATE_NOUN_SKIP:
+            continue
         if n is None or not noun or n != n.to_integral_value():
             continue
         summary = _slice(sentence, m.start(), m.end())
