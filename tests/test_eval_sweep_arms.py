@@ -48,6 +48,7 @@ def test_arm_list_is_exactly_the_roadmap_and_spec_fixed_arms():
         "cap_4000",
         "hybrid",
         "combined_k48",
+        "quantity_aggregate",
     ]
     assert set(SWEEP_ARMS) == set(ARM_ORDER)
     # tiered on/off are the existing conditions, not new arms.
@@ -55,16 +56,17 @@ def test_arm_list_is_exactly_the_roadmap_and_spec_fixed_arms():
 
 
 def test_every_arm_changes_exactly_one_factor_except_the_combined_arm():
-    base = (12, 1080, "vector", True, 0.58)
+    base = (12, 1080, "vector", True, 0.58, False)
 
     def tup(a):
-        return (a.vector_k, a.injection_cap, a.retrieval_mode, a.tiered_injection, a.min_similarity)
+        return (a.vector_k, a.injection_cap, a.retrieval_mode, a.tiered_injection, a.min_similarity,
+                a.quantity_aggregate)
 
     for name in ARM_ORDER:
         arm = SWEEP_ARMS[name]
         diffs = sum(1 for x, y in zip(tup(arm), base) if x != y)
         assert diffs == 1, name
-    assert tup(SWEEP_ARMS["combined_k48"]) == (48, 1080, "vector", True, 0.58)
+    assert tup(SWEEP_ARMS["combined_k48"]) == (48, 1080, "vector", True, 0.58, False)
 
 
 def test_min_similarity_is_explicit_and_0_58_on_every_arm():
@@ -425,3 +427,14 @@ def test_summarize_reports_a_skipped_hybrid_arm_from_its_skip_file(tmp_path):
     rep = json.loads(out.read_text())
     assert rep["arms"][-1] == {"arm": "hybrid", "namespace": "sweep_hybrid",
                                "skipped": "skipped: 0 claims rows", "claim_rows": 0}
+
+
+def test_quantity_aggregate_arm_turns_on_only_the_sprint4_flag():
+    cfg = _cfg()
+    apply_arm(cfg, SWEEP_ARMS["quantity_aggregate"])
+    assert cfg.quantity_aggregate is True
+    assert (cfg.vector_k, cfg.retrieval_mode, cfg.tiered_injection, cfg.min_similarity) == (12, "vector", True, 0.58)
+    other = _cfg()
+    apply_arm(other, SWEEP_ARMS["vector_k_48"])
+    assert other.quantity_aggregate is False
+    assert config_record_from_cfg(cfg)["quantity_aggregate"] is True

@@ -1,6 +1,6 @@
 # Typed fact extraction and answer-time aggregation — design
 
-**Status:** draft v0.2, 2026-12-03. Design only. No schema and no code in this change. Not approved. v0.2 fixes two review findings: nullable unique keys, and independent state quantities sharing one functional key.
+**Status:** v0.3, 2026-12-11. Implemented on `feat/sprint4-typed-facts` behind `quantity_aggregate: false`; in review. See section 7 for the decisions taken and the exit file. (v0.2, 2026-12-03, was design only.) v0.2 fixes two review findings: nullable unique keys, and independent state quantities sharing one functional key.
 
 **Builds on:** [Memory lifecycle and graph layer](2026-11-14-graph-layer-design.md) v0.5.1 (approved 2026-11-14; phases 0–2 on `main`, retrieval still defaults to `vector`) and [hermes-memory-dev-spec.md](../../hermes-memory-dev-spec.md) Specs 1, 2, 7, and 8. Spec 7 is session task-splitting for `work_item`. Spec 8 is tiered injection. Neither extracts quantities.
 
@@ -223,9 +223,28 @@ Eval, after the retrieval spec's harness exists: on the already-ingested LongMem
 4. May a query-time model later write `quantity_span` rows with `extractor = 'query_model'`? This draft allows the column values and leaves the caller to the retrieval spec. Owner decision: yes only with a coverage stamp (which span ids were scanned), so a partial sum is not later treated as complete.
 5. Word-numbers stop at twelve in this draft. Confirm that list against the eval corpus before widening it.
 
+## 7. Sprint 4 implementation decisions (v0.3)
+
+These are the answers the build took. Each can be overridden in review.
+
+1. Open question 1: a bare `$` is `USD`.
+2. Open question 2: "once", "twice", "thrice" and "N times" in one sentence make one row with `count_value` N.
+3. Open question 3: `date_diff` and `latest` ship in V26 with `count` and `sum`.
+4. Open question 5: word numbers stay one to twelve.
+5. The rollback flag is also the rollout flag. `quantity_aggregate` defaults **off** and gates both the rules write and the prefetch read, because the judged run has not happened (ROADMAP item 5). Section 4 item 4's "ships on" is not adopted yet.
+6. The quantity rules have their own version, `QUANTITY_RULES_VERSION = "1"`, with extractor `rules_quantity`. The claim `RULES_VERSION` is unchanged, so claim evidence and supersession do not churn. State quantities still go through the rules claim path.
+7. The unique event key adds `slice_start`, so two identical mentions in one turn stay two rows.
+8. Item match is token overlap with naive singular/plural, not `pg_trgm`.
+9. `week` is in the unit list.
+10. Router precision tuning from the first 500 pass (section 3.4 allows tuning by the ablation): comparisons, savings, discounts, unit prices, rates, "ago", "most recent", month and year units, and distinct-thing counts go to lookup. `count` needs "how many times". "How long" needs a total cue and reports in the largest stored unit. `date_diff` needs "between A and B".
+11. Known limits: repeated mentions of one event across turns add up (double count). `date_diff` only sees turns that carry a number. Distinct-thing counts ("how many plants") are out of reach for rules.
+
+Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](../../../docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json).
+
 ## Changelog
 
 | Version | Created | Modified | Author | Notes |
 |---|---|---|---|---|
 | 0.1 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Design only. Event rows in `quantity_span`, state quantities on `claims`, rules at write time, SQL aggregate in prefetch. Compute-aware: no per-turn model call. |
 | 0.2 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Review: `NULLS NOT DISTINCT` on the event unique index (Postgres 17 image). State quantities key by attribute subject so budget and salary stay current together. Retry test covers NULL measures. |
+| 0.3 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Implemented behind `quantity_aggregate: false` (V26). Section 7 lists the decisions and the exit file. |

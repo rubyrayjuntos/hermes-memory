@@ -70,6 +70,7 @@ class Arm:
     tiered_injection: bool = True
     min_similarity: float = BASELINE_MIN_SIMILARITY
     requires_claims: bool = False
+    quantity_aggregate: bool = False
 
     @property
     def namespace(self) -> str:
@@ -86,6 +87,7 @@ class Arm:
             "pointer_cap": pointer_cap,
             "neighbors": "+-1 (unchanged)",
             "lexical_arm": False,
+            "quantity_aggregate": self.quantity_aggregate,
         }
 
 
@@ -112,6 +114,12 @@ SWEEP_ARMS: dict[str, Arm] = {
             "combined_k48",
             "vector_k 48 inside the 1080 cap, tiered on, neighbors +-1, hybrid off",
             vector_k=48,
+        ),
+        Arm(
+            "quantity_aggregate",
+            "Sprint 4 quantity_aggregate on (typed quantity rows + SQL aggregate line), everything else "
+            "baseline; needs the rules quantity backfill on the eval database first",
+            quantity_aggregate=True,
         ),
     )
 }
@@ -182,6 +190,7 @@ def config_record_from_cfg(cfg, tokens_module=None) -> dict:
         "pointer_cap": int(cfg.pointer_cap),
         "neighbors": "+-1 (unchanged)",
         "lexical_arm": False,
+        "quantity_aggregate": bool(getattr(cfg, "quantity_aggregate", False)),
     }
 
 
@@ -230,6 +239,7 @@ def apply_arm(cfg, arm: Arm):
     cfg.retrieval_mode = arm.retrieval_mode
     cfg.tiered_injection = arm.tiered_injection
     cfg.min_similarity = arm.min_similarity
+    cfg.quantity_aggregate = arm.quantity_aggregate
     cfg.max_tokens = max_tokens_for_cap(arm.injection_cap, tok)
     if cfg.max_tokens > tok.INJECTION_HARD_CAP:
         return install_injection_cap(tok, arm.injection_cap)

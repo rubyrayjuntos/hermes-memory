@@ -6,6 +6,29 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+Sprint 4 (ROADMAP item 5), behind a new flag that defaults **off**: `quantity_aggregate: false`. With the flag off, prefetch output is byte-identical to the Sprint 3 reference on all 500 LongMemEval questions (`off_pre.byte_identical_to_reference` 500/500 in [`2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json)). Defaults are unchanged: `retrieval_mode` vector, `vector_k` 12, injection cap 1080, `min_similarity` 0.58, `tiered_injection` true.
+
+### Added
+- **Typed quantity rows (V26).** Migration `V26__quantity_span.sql` adds the owner-scoped `quantity_span` table: one event row per counted, priced or timed mention, with `count_value`, `amount`, `unit` (`count`, `usd`, `hour`, `minute`, `day`, `week`), `currency`, `event_date`, a summary of at most 160 characters and its SHA-256 (no raw turn text). The unique key includes the span and the slice offset, with `NULLS NOT DISTINCT`, so two separate "$15 on coffee" events stay two rows (`tests/integration/test_quantity_span.py::test_two_distinct_15_dollar_events_do_not_collapse`). `claims` gains `amount`, `unit` and `currency`, and the verbs `amount_is` and `count_is` are seeded for state quantities ("my budget is $500", "I have 3 bikes").
+- **Rules extraction, no model per turn** (`src/hermes_memory/quantities.py`, `store_quantities.py`). With the flag on, the rules publish writes quantity rows for user turns. Versioned separately as `QUANTITY_RULES_VERSION = "1"` with extractor `rules_quantity`, so the existing claim `RULES_VERSION` does not change. Hedged, negated, modal, question, rate ("a week", "$12 each") and relative ("ago") numbers abstain.
+- **SQL aggregate in prefetch.** A keyword router (count, sum, date_diff, latest, else lookup) runs owner-scoped SQL and puts one `<aggregate .../>` line at the top of the memory block. The line comes out of the 1080 cap; the cap does not grow. A miss reports `value="none" note="no stored quantity"` and never a zero. Router errors and timeouts fall back to today's block. Aggregate SQL p95 1.29 ms over 65 calls (gate 40 ms), from the exit JSON.
+- **`scripts/quantity_backfill.py`**: rules backfill for an eval database only. It refuses ports 5450 and 5452 and any database name without an `_eval` segment, and writes counts-only JSON.
+- **Exit runner** `docs/evals/longmemeval/500_run/scripts/lme_quantity_exit.py` (free, no model calls) and a `quantity_aggregate` arm in `scripts/eval_sweep_arms.py` for the paid judged run.
+
+### Decisions you can override
+- A bare `$` is USD.
+- "once", "twice", "three times" make one row with `count_value` 1, 2 or 3, not that many rows.
+- The flag gates both the write path and the read path, and it defaults off. Spec 3.4 said the router ships on; the ROADMAP says the flag stays off until the exit file shows no category regression, and the judged run has not happened.
+- Item match is token overlap with naive singular/plural, not `pg_trgm`.
+- The router was tightened after the first 500-question pass, as spec 3.4 allows: it routed 255 questions with 3 exact SQL matches (local trace `sprint4-eval/artifacts/lme_traces/quantity_on.v1router.jsonl`, not committed). Comparisons ("how much more", "save"), rates, "ago", "most recent", month and year units, and distinct-thing counts now go to lookup. `count` needs "how many times". "How long" needs a total cue and reports in the largest stored unit. `date_diff` needs two named events.
+
+### Exit numbers (all from [`2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json))
+- Rules backfill of `hermes_memory_eval_lme500_v25` only: 117,756 user turns scanned, 3,822 with quantities, 4,629 event rows, 79 state claims (74 current), 17.5 s.
+- Retrieval completeness is unchanged in every phase: 353/500 questions have all gold sessions injected, coverage 0.706, mean session recall 0.8316, mean turn recall 0.6992. That matches the Sprint 3 reference.
+- Routed questions (flag on): count 7, sum_money 16, sum_duration 17, date_diff 16, latest 9, so 65 of 500. The other 435 are byte-identical to the reference. Exact SQL matches against the gold number: sum_money 3/16, count 0/7, sum_duration 0/17, date_diff 0/16, latest 0/9. The rules write too few rows to answer these questions from SQL alone, and repeated mentions double-count.
+- Questions whose injection changed, by type: knowledge-update 9/78, multi-session 32/133, single-session-assistant 1/56, single-session-preference 0/30, single-session-user 3/70, temporal-reasoning 20/133.
+- Judged answer accuracy with the flag on: **not run, awaiting Ray's go** (about $0.34 for the 65 changed questions, $2.61 for all 500).
+
 ## [1.2.1] - 2026-12-10
 
 Sprints 2 and 3, shipped together. Sprint 2 (the modules page, #147) was planned as `v1.2.0`; no `v1.2.0` tag was cut, so Sprint 2 ships in this `v1.2.1` tag with Sprint 3. Defaults for `retrieval_mode` (`vector`), `extract_mode` (`rules_only`), and `tiered_injection` (true) are unchanged, `vector_k` stays 12, the injection cap stays 1080, `min_similarity` stays 0.58, and `GRAPH_EXPLORER_EXPERIMENTAL` stays false. The LongMemEval-S 500 baseline on the V25 eval database is **0.662 (331/500)**, judged by `openai/gpt-4o-2024-08-06` ([`2026-12-08-sprint3-baseline-gpt4o.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json)). Judged by `openai/gpt-4o-mini`, the baseline is 0.662 (331/500), `vector_k_48` is 0.664 (332/500) and `hybrid` is 0.070 (35/500) ([`2026-12-08-sprint3-sweeps-mini-baseline.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-sweeps-mini-baseline.json)). `vector_k_24`, `cap_2000`, `cap_4000` and `combined_k48` are **not run**.
