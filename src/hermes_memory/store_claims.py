@@ -22,6 +22,7 @@ from .entities import (
     is_first_person,
     normalize_name,
 )
+from .quantities import STATE_MEASURE_VERBS, parse_state_measure
 from .timeline import Event, rebuild
 from .versions import RULES_VERSION
 
@@ -302,6 +303,11 @@ async def rebuild_key(conn, key: TimelineKey) -> None:
             await conn.execute(_UPDATE_CLAIM, cid, *values)
         await conn.execute("UPDATE claim_evidence SET claim_id = $1 WHERE id = ANY($2::bigint[])",
                            cid, list(row.evidence_ids))
+        if key.verb in STATE_MEASURE_VERBS:
+            # Typed copy of the literal (V26); never part of a key.
+            amount, unit, currency = parse_state_measure(key.verb, text)
+            await conn.execute("UPDATE claims SET amount = $2, unit = $3, currency = $4 WHERE claim_id = $1",
+                               cid, amount, unit, currency)
         ids.append(cid)
     for a, b in zip(plan.chain, plan.chain[1:]):
         await conn.execute("UPDATE claims SET superseded_by = $1 WHERE claim_id = $2", ids[b], ids[a])

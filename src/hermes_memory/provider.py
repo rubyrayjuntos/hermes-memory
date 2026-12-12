@@ -1541,7 +1541,15 @@ class HybridAgeMemoryProvider(MemoryProvider):
             except TimeoutError:
                 self._mark_prefetch_timeout(query)
                 return ""
-        from .tokens import injection_token_cap
+        from .tokens import count_tokens, injection_token_cap
+
+        # Sprint 4 (item 5): one SQL aggregate line for count/sum/date_diff/latest
+        # questions, carved from the cap (never added to it). Flag off: "" and
+        # the cap below is exactly today's.
+        agg_line = await self._aquantity_line(query, deadline)
+        cap = injection_token_cap(self.config.max_tokens)
+        if agg_line:
+            cap = max(1, cap - count_tokens(agg_line) - 4)
 
         if getattr(self.config, "retrieval_mode", "vector") == "hybrid":
             try:
@@ -1558,7 +1566,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
                     )
                 block = format_facts(
                     hybrid_result["facts"],
-                    total_token_budget=injection_token_cap(self.config.max_tokens),
+                    total_token_budget=cap,
                 )
             except TimeoutError:
                 self._mark_prefetch_timeout(query, hybrid=True)
@@ -1571,7 +1579,7 @@ class HybridAgeMemoryProvider(MemoryProvider):
             if bool(getattr(self.config, "tiered_injection", False)):
                 # Spec 8: tiered injection, explicit opt-in via config.
                 block = format_span_injection(
-                    selected, token_budget=injection_token_cap(self.config.max_tokens),
+                    selected, token_budget=cap,
                     full_span_cap=int(getattr(self.config, "full_span_cap", 4)),
                     pointer_cap=int(getattr(self.config, "pointer_cap", 15)),
                     pointer_token_budget=int(getattr(self.config, "pointer_token_budget", 300)),
@@ -1582,9 +1590,13 @@ class HybridAgeMemoryProvider(MemoryProvider):
                 # defaults are now tiered, so the gate must be enforced
                 # HERE, not left to the function's defaults.
                 block = format_span_injection(
-                    selected, token_budget=injection_token_cap(self.config.max_tokens),
+                    selected, token_budget=cap,
                     full_span_cap=10**9, pointer_cap=0, pointer_token_budget=0,
                 )
+        if agg_line:
+            from .quantities import attach_aggregate
+
+            block = attach_aggregate(block, agg_line)
         if not (block or "").strip():
             logger.info("prefetch empty recall")
             self.last_prefetch_outcome = "empty"
@@ -1627,6 +1639,46 @@ class HybridAgeMemoryProvider(MemoryProvider):
             except Exception:
                 logger.warning("shadow hook not scheduled", exc_info=True)
         return block
+
+    async def _aquantity_line(self, query: str, deadline: float) -> str:
+        """The prefetch aggregate line, or "" (flag off, lookup route, no store method, miss-by-error).
+
+        Owner-scoped SQL only, no model. A failure or timeout drops the line and
+        keeps today's excerpts; it never fails the prefetch. Nothing from the
+        query or the rows is logged.
+        """
+        if not bool(getattr(self.config, "quantity_aggregate", False)):
+            return ""
+        from .quantities import classify_aggregate, format_aggregate_line
+
+        aq = classify_aggregate(query)
+        if aq.route == "lookup":
+            return ""
+        enabled = getattr(self.config, "quantity_aggregate_routes", ("date_diff",)) or ()
+        if aq.route not in tuple(enabled):
+            return ""  # a disabled route keeps today's bytes (count / sum / latest by default)
+        fetch = getattr(self.store, "aggregate_quantities", None)
+        if not callable(fetch):
+            return ""
+        by_turns = getattr(self.store, "date_diff_from_turns", None)
+        embedder = getattr(self, "embedder", None)
+        try:
+            async with asyncio.timeout_at(deadline):
+                result = None
+                if aq.route == "date_diff" and len(aq.item_phrases) == 2 and callable(by_turns) and embedder:
+                    # The two named events' own turns, found by embedding each event phrase.
+                    vecs = await embedder.embed_texts(list(aq.item_phrases), as_query=True)
+                    if vecs and len(vecs) == 2 and all(vecs):
+                        result = await by_turns(self._agent_identity, aq, [vec_to_literal(v) for v in vecs])
+                if result is None:
+                    result = await fetch(self._agent_identity, aq)
+        except TimeoutError:
+            logger.warning("quantity aggregate timed out; excerpts only")
+            return ""
+        except Exception:
+            logger.warning("quantity aggregate failed; excerpts only", exc_info=True)
+            return ""
+        return format_aggregate_line(result)
 
     def _enrich_query(self, query: str) -> str:
         parts = [query]

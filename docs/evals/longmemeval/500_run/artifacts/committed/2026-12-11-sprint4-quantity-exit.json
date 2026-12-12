@@ -1,0 +1,1780 @@
+{
+  "scope": {
+    "status": "partial: Sprint 4 date_diff-only slice, default off; the count/sum/duration/latest exit is open (ROADMAP item 5b)",
+    "injecting_routes_at_head": [
+      "date_diff"
+    ],
+    "exact_sql_match_at_head": {
+      "injected_routes_only": "9/65 routed questions, all date_diff (9/16); count, sum_money, sum_duration and latest do not inject at HEAD, so their top-level aggregate_routes entries read 0",
+      "source": "aggregate_routes (top level)"
+    },
+    "all_routes_exact_sql_match": {
+      "value": "19/65",
+      "where": "previous_run.aggregate_routes (commit f4c74d1, before quantity_aggregate_routes)",
+      "note": "not the HEAD behaviour"
+    },
+    "dormant_routes_all_routes_exact": {
+      "count": "1/7",
+      "sum_duration": "1/17",
+      "sum_money": "6/16",
+      "latest": "2/9",
+      "warning": "enabling them through quantity_aggregate_routes is known to regress multi-session: judged 19/32 -> 16/32 in the all-routes run (judged_accuracy_flag_on.all_routes_run)"
+    },
+    "judged_at_head": "43/65 derived from existing judgments via the 49/49 + 16/16 byte-identity checks, not a fresh judged run (judged_accuracy_flag_on)"
+  },
+  "aggregate_routes": {
+    "count": {
+      "aggregate_nonempty": 0,
+      "by_question_type": {
+        "knowledge-update": 3,
+        "multi-session": 3,
+        "single-session-assistant": 1
+      },
+      "gold_numeric": 5,
+      "routed": 7,
+      "sprint3_judged_correct": 5,
+      "sql_exact_match": 0,
+      "sql_exact_match_rate_of_routed": 0.0
+    },
+    "date_diff": {
+      "aggregate_nonempty": 16,
+      "by_question_type": {
+        "temporal-reasoning": 16
+      },
+      "gold_numeric": 16,
+      "routed": 16,
+      "sprint3_judged_correct": 9,
+      "sql_exact_match": 9,
+      "sql_exact_match_rate_of_routed": 0.5625
+    },
+    "latest": {
+      "aggregate_nonempty": 0,
+      "by_question_type": {
+        "knowledge-update": 5,
+        "multi-session": 4
+      },
+      "gold_numeric": 9,
+      "routed": 9,
+      "sprint3_judged_correct": 5,
+      "sql_exact_match": 0,
+      "sql_exact_match_rate_of_routed": 0.0
+    },
+    "sum_duration": {
+      "aggregate_nonempty": 0,
+      "by_question_type": {
+        "knowledge-update": 1,
+        "multi-session": 11,
+        "single-session-user": 1,
+        "temporal-reasoning": 4
+      },
+      "gold_numeric": 17,
+      "routed": 17,
+      "sprint3_judged_correct": 10,
+      "sql_exact_match": 0,
+      "sql_exact_match_rate_of_routed": 0.0
+    },
+    "sum_money": {
+      "aggregate_nonempty": 0,
+      "by_question_type": {
+        "multi-session": 14,
+        "single-session-user": 2
+      },
+      "gold_numeric": 14,
+      "routed": 16,
+      "sprint3_judged_correct": 12,
+      "sql_exact_match": 0,
+      "sql_exact_match_rate_of_routed": 0.0
+    }
+  },
+  "aggregate_statement_ms": {
+    "calls": 16,
+    "gate_p95_ms": 40,
+    "p50": 5.656045046634972,
+    "p95": 6.455400958657265
+  },
+  "aggregate_statement_ms_by_route": {
+    "date_diff": {
+      "calls": 16,
+      "p50": 5.656045046634972,
+      "p95": 6.455400958657265
+    }
+  },
+  "backfill": {
+    "event_rows_added": 5809,
+    "event_rows_withdrawn": 0,
+    "extractor_version": "1",
+    "owners_with_rows": 499,
+    "quantity_span_live_rows": 5809,
+    "rows_by_kind_unit": {
+      "event:count": 426,
+      "event:day": 752,
+      "event:hour": 471,
+      "event:minute": 803,
+      "event:usd": 2742,
+      "event:week": 615,
+      "state:count": 126,
+      "state:usd": 11
+    },
+    "seconds": 21.3,
+    "state_claims_current": 124,
+    "state_claims_written": 137,
+    "turns_with_quantities": 4766,
+    "user_turns_scanned": 117756
+  },
+  "by_question_type": {
+    "knowledge-update": {
+      "aggregate_nonempty": 0,
+      "injection_changed_vs_off_post": 0,
+      "injection_changed_vs_reference": 0,
+      "n": 78,
+      "routed_to_aggregate": 9,
+      "sprint3_judged_correct": 64
+    },
+    "multi-session": {
+      "aggregate_nonempty": 0,
+      "injection_changed_vs_off_post": 0,
+      "injection_changed_vs_reference": 0,
+      "n": 133,
+      "routed_to_aggregate": 32,
+      "sprint3_judged_correct": 73
+    },
+    "single-session-assistant": {
+      "aggregate_nonempty": 0,
+      "injection_changed_vs_off_post": 0,
+      "injection_changed_vs_reference": 0,
+      "n": 56,
+      "routed_to_aggregate": 1,
+      "sprint3_judged_correct": 38
+    },
+    "single-session-preference": {
+      "aggregate_nonempty": 0,
+      "injection_changed_vs_off_post": 0,
+      "injection_changed_vs_reference": 0,
+      "n": 30,
+      "routed_to_aggregate": 0,
+      "sprint3_judged_correct": 20
+    },
+    "single-session-user": {
+      "aggregate_nonempty": 0,
+      "injection_changed_vs_off_post": 0,
+      "injection_changed_vs_reference": 0,
+      "n": 70,
+      "routed_to_aggregate": 3,
+      "sprint3_judged_correct": 64
+    },
+    "temporal-reasoning": {
+      "aggregate_nonempty": 16,
+      "injection_changed_vs_off_post": 16,
+      "injection_changed_vs_reference": 16,
+      "n": 133,
+      "routed_to_aggregate": 20,
+      "sprint3_judged_correct": 72
+    }
+  },
+  "database": "hermes_memory_eval_lme500_v25 (reused LongMemEval *_eval database, V26 applied)",
+  "defaults_changed": false,
+  "flag": "quantity_aggregate (default false)",
+  "git_sha": "41694b3",
+  "judged_accuracy_flag_on": {
+    "all_routes_run": {
+      "by_route": {
+        "count": {
+          "flag_off_correct": 5,
+          "flag_on_correct": 5,
+          "n": 7
+        },
+        "date_diff": {
+          "flag_off_correct": 9,
+          "flag_on_correct": 11,
+          "n": 16
+        },
+        "latest": {
+          "flag_off_correct": 5,
+          "flag_on_correct": 5,
+          "n": 9
+        },
+        "sum_duration": {
+          "flag_off_correct": 10,
+          "flag_on_correct": 8,
+          "n": 17
+        },
+        "sum_money": {
+          "flag_off_correct": 12,
+          "flag_on_correct": 11,
+          "n": 16
+        }
+      },
+      "description": "judged run at 08a2589 with every route injecting (before quantity_aggregate_routes)",
+      "flag_on_total": {
+        "correct": 40,
+        "n": 65
+      },
+      "paired_by_question_type": {
+        "knowledge-update": {
+          "flag_off_correct": 7,
+          "flag_on_correct": 7,
+          "gained": 0,
+          "lost": 0,
+          "n": 9
+        },
+        "multi-session": {
+          "flag_off_correct": 19,
+          "flag_on_correct": 16,
+          "gained": 0,
+          "lost": 3,
+          "n": 32
+        },
+        "single-session-assistant": {
+          "flag_off_correct": 1,
+          "flag_on_correct": 1,
+          "gained": 0,
+          "lost": 0,
+          "n": 1
+        },
+        "single-session-user": {
+          "flag_off_correct": 2,
+          "flag_on_correct": 2,
+          "gained": 0,
+          "lost": 0,
+          "n": 3
+        },
+        "temporal-reasoning": {
+          "flag_off_correct": 12,
+          "flag_on_correct": 14,
+          "gained": 2,
+          "lost": 0,
+          "n": 20
+        }
+      },
+      "paired_total": {
+        "flag_off_correct": 41,
+        "flag_on_correct": 40,
+        "gained": 2,
+        "lost": 3,
+        "n": 65
+      },
+      "spend": {
+        "answer_calls": 65,
+        "answer_usd": 0.28783000000000003,
+        "judge_calls": 63,
+        "judge_usd": 0.036775,
+        "source": "ledgers sweep_quantity_aggregate.json and judge_sweep_quantity_aggregate.json (local)",
+        "stop_rule_usd": 0.5,
+        "total_usd": 0.324605
+      }
+    },
+    "answer_failed_flag_on": 2,
+    "answer_failed_note": "two flag-on answers were empty after 5 attempts and are scored wrong; both were already wrong flag off",
+    "answer_model": "anthropic/claude-sonnet-5 (Sprint 3 answer model)",
+    "by_route": {
+      "count": {
+        "flag_off_correct": 5,
+        "flag_on_correct": 5,
+        "n": 7
+      },
+      "date_diff": {
+        "flag_off_correct": 9,
+        "flag_on_correct": 11,
+        "n": 16
+      },
+      "latest": {
+        "flag_off_correct": 5,
+        "flag_on_correct": 5,
+        "n": 9
+      },
+      "sum_duration": {
+        "flag_off_correct": 10,
+        "flag_on_correct": 8,
+        "n": 17
+      },
+      "sum_money": {
+        "flag_off_correct": 12,
+        "flag_on_correct": 11,
+        "n": 16
+      }
+    },
+    "commands": [
+      "python3 lme_generate_tiered.py --arm quantity_aggregate --qids-file \"$LME_ARTIFACT_DIR/changed_qids.txt\" --answer-cap-usd 0.45",
+      "python3 lme_judge.py --arm quantity_aggregate --judge-cap-usd 0.10"
+    ],
+    "cost_basis": "Sprint 3 baseline arm answer_cost_usd + judge_cost_usd over 500 questions, docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json",
+    "derivation": {
+      "check_1_non_date_diff_of_65_identical_to_flag_off": {
+        "identical": 49,
+        "questions": 49
+      },
+      "check_2_date_diff_identical_to_judged_flag_on_08a2589": {
+        "identical": 16,
+        "questions": 16
+      },
+      "comparison_key": "injected_sha256 (sha256 of the injected memory block)",
+      "flag_on_changed_questions_total": 16,
+      "method": "With quantity_aggregate on and quantity_aggregate_routes [date_diff], every non-date_diff question injects exactly the flag-off bytes, so its Sprint 3 judgment applies; every date_diff question injects exactly the bytes of the judged flag-on run at 08a2589, so that judgment applies."
+    },
+    "derived_by_question_type": {
+      "knowledge-update": {
+        "flag_off_correct": 7,
+        "flag_on_derived_correct": 7,
+        "gained": 0,
+        "lost": 0,
+        "n": 9
+      },
+      "multi-session": {
+        "flag_off_correct": 19,
+        "flag_on_derived_correct": 19,
+        "gained": 0,
+        "lost": 0,
+        "n": 32
+      },
+      "single-session-assistant": {
+        "flag_off_correct": 1,
+        "flag_on_derived_correct": 1,
+        "gained": 0,
+        "lost": 0,
+        "n": 1
+      },
+      "single-session-user": {
+        "flag_off_correct": 2,
+        "flag_on_derived_correct": 2,
+        "gained": 0,
+        "lost": 0,
+        "n": 3
+      },
+      "temporal-reasoning": {
+        "flag_off_correct": 12,
+        "flag_on_derived_correct": 14,
+        "gained": 2,
+        "lost": 0,
+        "n": 20
+      }
+    },
+    "derived_total": {
+      "flag_off_correct": 41,
+      "flag_on_derived_correct": 43,
+      "gained": 2,
+      "lost": 0,
+      "n": 65
+    },
+    "estimate_usd_changed_only": 0.34,
+    "estimate_usd_changed_only_exact": 0.3392,
+    "estimate_usd_full_500": 2.61,
+    "estimate_usd_per_question": 0.005219,
+    "flag_off_reference_on_changed": {
+      "by_question_type": {
+        "knowledge-update": {
+          "correct": 7,
+          "n": 9
+        },
+        "multi-session": {
+          "correct": 19,
+          "n": 32
+        },
+        "single-session-assistant": {
+          "correct": 1,
+          "n": 1
+        },
+        "single-session-user": {
+          "correct": 2,
+          "n": 3
+        },
+        "temporal-reasoning": {
+          "correct": 12,
+          "n": 20
+        }
+      },
+      "source": "Sprint 3 gpt-4o judge, baseline-v25/lme_judged/tiered_on.jsonl (local); summary docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json",
+      "total": {
+        "correct": 41,
+        "n": 65
+      }
+    },
+    "flag_on_by_question_type": {
+      "knowledge-update": {
+        "correct": 7,
+        "n": 9
+      },
+      "multi-session": {
+        "correct": 16,
+        "n": 32
+      },
+      "single-session-assistant": {
+        "correct": 1,
+        "n": 1
+      },
+      "single-session-user": {
+        "correct": 2,
+        "n": 3
+      },
+      "temporal-reasoning": {
+        "correct": 14,
+        "n": 20
+      }
+    },
+    "judge_model": "openai/gpt-4o-2024-08-06",
+    "per_question": [
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "08f4fc43",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "10d9b85a",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "129d1232",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "1a8a66a6",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "1c549ce4",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "1cea1afa",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "28dc39ac",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "2a1811e2",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "2b8f3739",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "2ebe6c90",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "311778f1",
+        "question_type": "single-session-user",
+        "route": "sum_duration",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "3fdac837",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "46a3abf7",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4baee567",
+        "question_type": "single-session-assistant",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4bc144e2",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4d6b87c8",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "5a7937c8",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "5c40ec5b",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "603deb26",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "618f13b2",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "6cb6f249",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "6d550036",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": true,
+        "flag_on_correct": false,
+        "question_id": "7024f17c",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "71315a70",
+        "question_type": "knowledge-update",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "720133ac",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "7527f7e2",
+        "question_type": "single-session-user",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "85fa3a3f",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "88432d0a",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "88432d0a_abs",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "89941a93",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "8c18457d",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "9aaed6a3",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "a2f3aa27",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "a3332713",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "a346bb18",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": true,
+        "flag_on_correct": false,
+        "question_id": "aae3761f",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "b5ef892d",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "b86304ba",
+        "question_type": "single-session-user",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "b9cfe692",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "d851d5ba",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "e5ba910e_abs",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "e831120c",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "ed4ddc30",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "edced276",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "edced276_abs",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "ef9cf60a",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "f0853d11",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "f0e564bc",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_1916e0ea",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_194be4b3",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1d4ab0c9",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1d80365e",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1e4a8aeb",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_4ef30696",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_4fc4f797",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_59149c77",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_61e13b3c",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_74aed68e",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_7a0daae1",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_8e165409",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_a1b77f9c",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_d84a3211",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_e05b82a6",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_e414231e",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_fa19884c",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      }
+    ],
+    "qids_file": "changed_qids.txt, 65 question ids (local, ids only)",
+    "questions_with_changed_injection": 65,
+    "routes_enabled": [
+      "date_diff"
+    ],
+    "scope": "the 65 questions whose injection changed with the flag on; flag-off = Sprint 3 baseline judgments for the same questions",
+    "spend": {
+      "answer_calls": 65,
+      "answer_usd": 0.28783000000000003,
+      "judge_calls": 63,
+      "judge_usd": 0.036775,
+      "source": "ledgers sweep_quantity_aggregate.json and judge_sweep_quantity_aggregate.json (local)",
+      "stop_rule_usd": 0.5,
+      "total_usd": 0.324605
+    },
+    "status": "derived from existing judgments, no new judged calls",
+    "stop_rule": "do not run if the estimate exceeds 0.50 USD"
+  },
+  "machine": "Ray's Quadro T1000 4 GB",
+  "model_calls": 0,
+  "phases": {
+    "off_post": {
+      "prefetch_latency_s": {
+        "p50": 0.03817797091323882,
+        "p95": 0.04436136700678617
+      },
+      "questions": 500,
+      "retrieval_completeness": {
+        "gold_session_coverage": 0.706,
+        "gold_sessions_all_injected": 353,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104,
+        "questions_with_gold_sessions": 500
+      }
+    },
+    "off_pre": {
+      "byte_identical_to_reference": 500,
+      "prefetch_latency_s": {
+        "p50": 0.03778652299661189,
+        "p95": 0.043592744041234255
+      },
+      "questions": 500,
+      "reference_rows": 500,
+      "retrieval_completeness": {
+        "gold_session_coverage": 0.706,
+        "gold_sessions_all_injected": 353,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104,
+        "questions_with_gold_sessions": 500
+      }
+    },
+    "on": {
+      "prefetch_latency_s": {
+        "p50": 0.03796504100318998,
+        "p95": 0.046268407022580504
+      },
+      "questions": 500,
+      "retrieval_completeness": {
+        "gold_session_coverage": 0.706,
+        "gold_sessions_all_injected": 353,
+        "mean_session_recall": 0.8315666666666667,
+        "mean_turn_recall": 0.6991997216423104,
+        "questions_with_gold_sessions": 500
+      }
+    }
+  },
+  "previous_run": {
+    "aggregate_routes": {
+      "count": {
+        "aggregate_nonempty": 4,
+        "routed": 7,
+        "sql_exact_match": 1
+      },
+      "date_diff": {
+        "aggregate_nonempty": 16,
+        "routed": 16,
+        "sql_exact_match": 9
+      },
+      "latest": {
+        "aggregate_nonempty": 4,
+        "routed": 9,
+        "sql_exact_match": 2
+      },
+      "sum_duration": {
+        "aggregate_nonempty": 12,
+        "routed": 17,
+        "sql_exact_match": 1
+      },
+      "sum_money": {
+        "aggregate_nonempty": 14,
+        "routed": 16,
+        "sql_exact_match": 6
+      }
+    },
+    "backfill": {
+      "event_rows_added": 5809,
+      "quantity_span_live_rows": 5809,
+      "rows_by_kind_unit": {
+        "event:count": 426,
+        "event:day": 752,
+        "event:hour": 471,
+        "event:minute": 803,
+        "event:usd": 2742,
+        "event:week": 615,
+        "state:count": 126,
+        "state:usd": 11
+      },
+      "state_claims_current": 124,
+      "state_claims_written": 137,
+      "turns_with_quantities": 4766
+    },
+    "git_sha": "f4c74d1",
+    "questions_with_changed_injection": 65
+  },
+  "reference": {
+    "judge_file": "baseline-v25/lme_judged/tiered_on.jsonl (gpt-4o judge, Sprint 3)",
+    "trace": "docs/evals/longmemeval/500_run/artifacts/baseline-v25/lme_traces/tiered_on.jsonl (gitignored, local); summary in artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json"
+  },
+  "reference_retrieval_completeness": {
+    "gold_session_coverage": 0.706,
+    "gold_sessions_all_injected": 353,
+    "mean_session_recall": 0.8315666666666667,
+    "mean_turn_recall": 0.6991997216423104,
+    "questions_with_gold_sessions": 500
+  },
+  "report": "sprint4_quantity_exit",
+  "routed_questions": [
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "08f4fc43",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "10d9b85a",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "129d1232",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "1a8a66a6",
+      "question_type": "multi-session",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "1c549ce4",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "1cea1afa",
+      "question_type": "knowledge-update",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "28dc39ac",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "2a1811e2",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "2b8f3739",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "2ebe6c90",
+      "question_type": "temporal-reasoning",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "311778f1",
+      "question_type": "single-session-user",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "3fdac837",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "46a3abf7",
+      "question_type": "multi-session",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "4baee567",
+      "question_type": "single-session-assistant",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "4bc144e2",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "4d6b87c8",
+      "question_type": "knowledge-update",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "5a7937c8",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": false,
+      "injection_changed_vs_off_post": false,
+      "question_id": "5c40ec5b",
+      "question_type": "knowledge-update",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "603deb26",
+      "question_type": "knowledge-update",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "618f13b2",
+      "question_type": "knowledge-update",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "6cb6f249",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "6d550036",
+      "question_type": "multi-session",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "7024f17c",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "71315a70",
+      "question_type": "knowledge-update",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "720133ac",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "7527f7e2",
+      "question_type": "single-session-user",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "85fa3a3f",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "88432d0a",
+      "question_type": "multi-session",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": false,
+      "injection_changed_vs_off_post": false,
+      "question_id": "88432d0a_abs",
+      "question_type": "multi-session",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "89941a93",
+      "question_type": "knowledge-update",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "8c18457d",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "9aaed6a3",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "a2f3aa27",
+      "question_type": "knowledge-update",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "a3332713",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "a346bb18",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "aae3761f",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "b5ef892d",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": false,
+      "injection_changed_vs_off_post": false,
+      "question_id": "b86304ba",
+      "question_type": "single-session-user",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "b9cfe692",
+      "question_type": "temporal-reasoning",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "d851d5ba",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": false,
+      "injection_changed_vs_off_post": false,
+      "question_id": "e5ba910e_abs",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "e831120c",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "ed4ddc30",
+      "question_type": "knowledge-update",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "edced276",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "edced276_abs",
+      "question_type": "multi-session",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "ef9cf60a",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "f0853d11",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "f0e564bc",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_1916e0ea",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "gpt4_194be4b3",
+      "question_type": "multi-session",
+      "route": "latest",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_1d4ab0c9",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "gpt4_1d80365e",
+      "question_type": "temporal-reasoning",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_1e4a8aeb",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_4ef30696",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_4fc4f797",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_59149c77",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_61e13b3c",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_74aed68e",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_7a0daae1",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_8e165409",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "gpt4_a1b77f9c",
+      "question_type": "temporal-reasoning",
+      "route": "sum_duration",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "gpt4_d84a3211",
+      "question_type": "multi-session",
+      "route": "sum_money",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": false,
+      "aggregate_rows": 0,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": false,
+      "question_id": "gpt4_e05b82a6",
+      "question_type": "multi-session",
+      "route": "count",
+      "sql_exact_match": false
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_e414231e",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    },
+    {
+      "aggregate_nonempty": true,
+      "aggregate_rows": 2,
+      "gold_numeric": true,
+      "injection_changed_vs_off_post": true,
+      "question_id": "gpt4_fa19884c",
+      "question_type": "temporal-reasoning",
+      "route": "date_diff",
+      "sql_exact_match": true
+    }
+  ],
+  "scoring_note": "sql_exact_match compares the SQL aggregate value in the injected <aggregate/> line with the first number in the gold answer (exact numeric match). It is deterministic and free. It is NOT the judged answer accuracy: no answer model or judge ran for the flag-on condition."
+}

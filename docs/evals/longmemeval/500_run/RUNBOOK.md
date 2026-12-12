@@ -886,3 +886,29 @@ From `artifacts/committed/` only: judgments, per-question metrics, retrieval
 traces (turn ids, hashes, summaries), ingest checkpoint metadata, and
 resource logs. Leave full-text traces untracked. Record the machine name
 on each resource log. Leave the 8–16 GB machine as `not measured yet`.
+
+
+## Sprint 4: quantity aggregate exit (free) and judged arm (paid)
+
+Eval database only (`hermes_memory_eval_lme500_v25` on 5453, V26 applied). Source an env file that sets `HYBRID_AGE_DSN`, `LME_DATASET_PATH`, `LME_ARTIFACT_DIR`, `LME_INGEST_CHECKPOINT` and `LME_REFERENCE_TRACE` without printing secrets.
+
+```bash
+python3 scripts/migrate.py --dsn "$HYBRID_AGE_DSN"                     # applies V26
+cd docs/evals/longmemeval/500_run/scripts
+python3 lme_quantity_exit.py run --phase off_pre                       # flag off, before backfill
+python3 ../../../../scripts/quantity_backfill.py --dsn "$HYBRID_AGE_DSN" --out "$LME_ARTIFACT_DIR/backfill_stats.json"
+python3 lme_quantity_exit.py run --phase off_post                      # flag off, after backfill
+python3 lme_quantity_exit.py run --phase on                            # flag on
+python3 lme_quantity_exit.py summarize --out ../artifacts/committed/2026-12-11-sprint4-quantity-exit.json \
+  --judge-file ../artifacts/baseline-v25/lme_judged/tiered_on.jsonl \
+  --backfill-json "$LME_ARTIFACT_DIR/backfill_stats.json" --reference-trace "$LME_REFERENCE_TRACE" --git-sha "$(git rev-parse --short HEAD)"
+```
+
+No model calls. Judged accuracy with the flag on costs money and needs Ray's go (estimate about $2.61 for 500 questions at the Sprint 3 gpt-4o rates, about $0.34 if only the 65 changed questions are answered):
+
+```bash
+# only the questions whose injection the flag changed (ids written from the exit JSON's routed_questions)
+python3 scripts/lme_generate_tiered.py --arm quantity_aggregate --qids-file "$LME_ARTIFACT_DIR/changed_qids.txt" --answer-cap-usd 0.45
+python3 scripts/lme_judge.py --arm quantity_aggregate --judge-cap-usd 0.10
+```
+

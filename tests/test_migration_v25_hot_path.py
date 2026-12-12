@@ -17,9 +17,10 @@ def _sql() -> str:
     return V25.read_text()
 
 
-def test_v25_is_the_next_core_migration():
+def test_v25_is_present_and_v26_follows_it():
     versions = sorted(int(p.name[1:].split("__")[0]) for p in V25.parent.glob("V*__*.sql"))
-    assert versions[-1] == 25
+    assert 25 in versions
+    assert versions[versions.index(25) + 1:] == [26]  # V26__quantity_span.sql (Sprint 4)
     if BUNDLE.exists():  # build output (gitignored); stale copies would ship old SQL
         assert BUNDLE.read_text() == _sql()
 

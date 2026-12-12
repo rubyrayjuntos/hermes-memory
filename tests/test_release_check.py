@@ -148,6 +148,7 @@ def _tree(repo: Path, *, defect: str | None) -> None:
                 '    extract_mode: str = "rules_only"',
                 '    retrieval_mode: str = "vector"',
                 "    tiered_injection: bool = True",
+                "    quantity_aggregate: bool = False",
                 "",
             ]
         ),

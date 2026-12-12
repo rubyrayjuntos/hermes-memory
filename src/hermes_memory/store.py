@@ -41,6 +41,7 @@ from .store_expand import StoreExpandMixin
 from .store_explorer import StoreExplorerMixin
 from .store_jobs import StoreJobsMixin
 from .store_merge import StoreMergeMixin
+from .store_quantities import StoreQuantitiesMixin
 from .store_vec import _cosine_similarity, _parse_pgvector  # noqa: F401
 from .store_work import StoreWorkMixin
 
@@ -273,7 +274,7 @@ OUTBOX_MAX_ATTEMPTS = 5  # replays before a write_outbox row is parked
 
 
 class Store(StoreExpandMixin, StoreMergeMixin, StoreConceptsMixin, StoreClaimsMixin,
-            StoreJobsMixin, StoreExplorerMixin, StoreWorkMixin):
+            StoreJobsMixin, StoreExplorerMixin, StoreWorkMixin, StoreQuantitiesMixin):
     """Async data access over the pgvector + AGE schema."""
 
     def __init__(

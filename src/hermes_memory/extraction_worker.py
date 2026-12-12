@@ -121,7 +121,7 @@ async def _settle_failure(store, job_id: int, fence: int, kind: str, exc: Except
         logger.warning("extraction %s job %s retry settle failed", kind, job_id, exc_info=True)
 
 
-async def _run_rules(store, worker: str, embed: EmbedFn) -> int:
+async def _run_rules(store, worker: str, embed: EmbedFn, *, quantities: bool = False) -> int:
     claimed = await store.job_claim("extract_rules", worker, 1, lease_s=RULES_LEASE_S,
                                     session_ordered=True, defer_backfill=True)
     if not claimed:
@@ -129,7 +129,7 @@ async def _run_rules(store, worker: str, embed: EmbedFn) -> int:
     job_id, fence, _payload = claimed[0]
     try:
         async with store.pool.acquire() as conn:
-            await publish_rules(conn, embed, job_id, fence)
+            await publish_rules(conn, embed, job_id, fence, quantities=quantities)
     except Exception as exc:
         await _settle_failure(store, job_id, fence, "extract_rules", exc)
         return 0
@@ -468,11 +468,12 @@ async def run_extraction_once(provider, store, *, embed: EmbedFn, model: Optiona
     allow_assistant = bool(getattr(getattr(provider, "config", None),
                                    "extract_assistant_replies", False))
     work_capture = bool(getattr(getattr(provider, "config", None), "work_capture", False))
+    quantities = bool(getattr(getattr(provider, "config", None), "quantity_aggregate", False))
     repo_roots = list(getattr(getattr(provider, "config", None), "work_verify_repo_roots", None) or [])
     from .hmac_keys import work_artifact_hmac_key
     artifact_hmac_key = work_artifact_hmac_key()
     finished = 0
-    for step in (lambda: _run_rules(store, worker, embed),
+    for step in (lambda: _run_rules(store, worker, embed, quantities=quantities),
                  (lambda: _run_model(store, worker, model, embed,
                                      allow_assistant=allow_assistant)) if model is not None else None,
                  (lambda: _run_work(store, worker, repo_roots, artifact_hmac_key))

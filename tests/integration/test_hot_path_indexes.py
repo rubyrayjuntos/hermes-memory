@@ -25,6 +25,9 @@ HOT_INDEXES = {
     ("hermes_knowledge", "ABOUT"): {"idx_about_start", "idx_about_end", "idx_about_id"},
     ("public", "durable_job"): {"idx_durable_job_live_attempts"},
     ("public", "conversations"): {"idx_conversations_owner_session_ts"},
+    # V26 (Sprint 4): quantity_span idempotency key and the aggregate lookups.
+    ("public", "quantity_span"): {"uq_quantity_span_event", "idx_quantity_span_item",
+                                  "idx_quantity_span_event_date"},
 }
 N_TURNS = 20000
 N_SESSIONS = 18000
@@ -71,6 +74,12 @@ async def test_per_turn_lookups_use_indexes_on_seeded_rows(migrated_db, db_pool)
                 "SELECT format('{\"name\": \"hotpath_t%s\", \"turn_id\": %s, "
                 "\"session_id\": \"hotpath_s%s\", \"content\": \"synthetic turn %s\"}', "
                 f"g, g, 1 + g % {N_SESSIONS}, g)::agtype FROM generate_series(1, {N_TURNS}) g")
+            # Fresh statistics before the seeding joins: with stale stats from
+            # earlier tests (Turn/Session analyzed at a few dozen rows) the
+            # planner can pick a nested loop over 20000 x 18000 jsonb casts and
+            # the seeding alone runs for many minutes (seen locally, Sprint 4).
+            await conn.execute('ANALYZE hermes_knowledge."Turn"')
+            await conn.execute('ANALYZE hermes_knowledge."Session"')
             await conn.execute(
                 'INSERT INTO hermes_knowledge."IN_SESSION" (start_id, end_id, properties) '
                 'SELECT t.id, s.id, \'{"weight": 1.0}\'::agtype FROM hermes_knowledge."Turn" t '

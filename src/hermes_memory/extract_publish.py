@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from typing import Awaitable, Callable, Sequence
 
+from .quantities import extract_quantities
 from .reception import extract_assertions, extract_self_assertions
 from .store_claims import (
     RULES_EXTRACTOR,
@@ -23,6 +24,7 @@ from .store_claims import (
     write_fact_vectors,
 )
 from .store_jobs import job_fence_check
+from .store_quantities import write_quantities_on_conn
 from .turn_filter import segment_turn
 from .versions import MODEL_VERSION
 
@@ -32,11 +34,16 @@ MODEL_EXTRACTOR = "model"
 StoreEmbed = Callable[[Sequence[str]], Awaitable[list]]
 
 
-async def publish_rules(conn, store_embed: StoreEmbed, job_id: int, fence: int) -> list[int]:
+async def publish_rules(conn, store_embed: StoreEmbed, job_id: int, fence: int, *,
+                        quantities: bool = False) -> list[int]:
     """Publish rules-tier claims for one leased `extract_rules` job; returns touched claim ids.
 
     Returns [] and writes nothing when the fence no longer matches. Embedding
     failures raise and roll the transaction back, leaving the job leased.
+
+    With quantities=True (config quantity_aggregate, default off) the same
+    transaction also writes typed quantity rows for authored user segments
+    (Sprint 4, ROADMAP item 5). Off writes exactly what it wrote before.
     """
     async with conn.transaction():
         if not await job_fence_check(conn, job_id, fence):
@@ -46,7 +53,7 @@ async def publish_rules(conn, store_embed: StoreEmbed, job_id: int, fence: int) 
         payload = json.loads(raw) if isinstance(raw, str) else dict(raw)
         span_id = int(payload["span_id"])
         turn = await conn.fetchrow(
-            "SELECT role, content FROM conversations WHERE id = $1 AND agent_identity = $2",
+            "SELECT role, content, ts FROM conversations WHERE id = $1 AND agent_identity = $2",
             span_id, job["owner"])
         claim_ids: list[int] = []
         if turn is not None and turn["role"] == "user" and (turn["content"] or "").strip():
@@ -55,6 +62,11 @@ async def publish_rules(conn, store_embed: StoreEmbed, job_id: int, fence: int) 
                 if seg.kind == "code":
                     continue
                 piece = content[seg.start:seg.end]
+                if quantities and seg.kind == "authored":
+                    q_rows = extract_quantities(piece, anchor=turn["ts"])
+                    if q_rows:
+                        await write_quantities_on_conn(conn, span_id, q_rows,
+                                                       seg_start=seg.start, seg_end=seg.end)
                 claims = extract_assertions(piece)
                 if seg.kind == "authored":
                     # SPEC2: extract_self_assertions after extract_assertions (authored only)

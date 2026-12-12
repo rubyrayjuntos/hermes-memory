@@ -103,8 +103,9 @@ class FakeStore:
 def _patch_publish(monkeypatch, rules=None, model=None):
     published = {"rules": [], "model": []}
 
-    async def pub_rules(conn, embed, job_id, fence):
+    async def pub_rules(conn, embed, job_id, fence, *, quantities=False):
         published["rules"].append((job_id, fence, embed))
+        published.setdefault("quantities", []).append(quantities)
         if rules:
             await rules()
         return [1]
@@ -320,3 +321,16 @@ def test_prefetch_does_not_call_run_extraction_once(monkeypatch):
     assert calls["n"] == 0
     assert "run_extraction_once" not in inspect.getsource(HybridAgeMemoryProvider.prefetch)
     assert "run_extraction_once" not in inspect.getsource(HybridAgeMemoryProvider._aprefetch)
+
+async def test_quantity_aggregate_flag_reaches_the_rules_publish(monkeypatch):
+    """Sprint 4: config quantity_aggregate (default off) decides whether rules write quantity rows."""
+    from types import SimpleNamespace
+
+    for flag in (False, True):
+        published = _patch_publish(monkeypatch)
+        provider = SimpleNamespace(config=SimpleNamespace(quantity_aggregate=flag))
+        await extraction_worker.run_extraction_once(provider, FakeStore(), embed=_embed, model=None)
+        assert published["quantities"] == [flag]
+    published = _patch_publish(monkeypatch)
+    await extraction_worker.run_extraction_once(object(), FakeStore(), embed=_embed, model=None)
+    assert published["quantities"] == [False]  # no config: off

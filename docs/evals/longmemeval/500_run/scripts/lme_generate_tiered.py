@@ -75,6 +75,7 @@ from scripts.eval_sweep_arms import (  # noqa: E402
     claims_gate,
     config_record_from_cfg,
     extract_injected_turn_ids,
+    restrict_to_qids,
     skip_filename,
 )
 
@@ -151,6 +152,9 @@ def main():
     ap.add_argument("--cpu-only", action="store_true")
     ap.add_argument("--limit", type=int, default=None,
                     help="manual or weekly live smoke, for example 30; omit for the full set")
+    ap.add_argument("--qids-file", default=None,
+                    help="answer only the question ids listed in this file (one per line), for "
+                         "example the questions whose injection an arm changed")
     args = ap.parse_args()
     if bool(args.condition) == bool(args.arm):
         ap.error("give exactly one of --condition or --arm")
@@ -188,6 +192,7 @@ def _generate(args, namespace: str) -> None:
 
     done = load_trace(namespace)
     remaining = [qid for qid in dataset_by_id if qid in ingested_qids and qid not in done]
+    remaining = restrict_to_qids(remaining, getattr(args, "qids_file", None))
     if args.limit is not None:
         remaining = remaining[:args.limit]
     not_yet_ingested = [qid for qid in dataset_by_id if qid not in ingested_qids]
