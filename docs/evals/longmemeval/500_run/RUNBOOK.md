@@ -907,7 +907,8 @@ python3 lme_quantity_exit.py summarize --out ../artifacts/committed/2026-12-11-s
 No model calls. Judged accuracy with the flag on costs money and needs Ray's go (estimate about $2.61 for 500 questions at the Sprint 3 gpt-4o rates, about $0.34 if only the 65 changed questions are answered):
 
 ```bash
-python3 scripts/lme_generate_tiered.py --arm quantity_aggregate
-python3 scripts/lme_judge.py --arm quantity_aggregate
+# only the questions whose injection the flag changed (ids written from the exit JSON's routed_questions)
+python3 scripts/lme_generate_tiered.py --arm quantity_aggregate --qids-file "$LME_ARTIFACT_DIR/changed_qids.txt" --answer-cap-usd 0.45
+python3 scripts/lme_judge.py --arm quantity_aggregate --judge-cap-usd 0.10
 ```
 

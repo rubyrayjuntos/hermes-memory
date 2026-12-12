@@ -237,7 +237,11 @@ These are the answers the build took. Each can be overridden in review.
 8. Item match is token overlap with naive singular/plural, not `pg_trgm`.
 9. `week` is in the unit list.
 10. Router precision tuning from the first 500 pass (section 3.4 allows tuning by the ablation): comparisons, savings, discounts, unit prices, rates, "ago", "most recent", month and year units, and distinct-thing counts go to lookup. `count` needs "how many times". "How long" needs a total cue and reports in the largest stored unit. `date_diff` needs "between A and B".
-11. Known limits: repeated mentions of one event across turns add up (double count). `date_diff` only sees turns that carry a number. Distinct-thing counts ("how many plants") are out of reach for rules.
+11. Known limits after the review fixes: distinct-thing counts ("how many plants") and implicit single events ("I rode the Xcelerator on October 8th" as one ride) are out of reach for rules. Running totals apply to every matched row of a unit, so two different things stated as running totals in one question collapse to the latest. Bounds ("over $1,000") still abstain.
+12. Review fix, double counting: `quantity_span.mention` is `event`, `recap` or `running_total`. At aggregate time the latest running total of a unit replaces earlier rows of that unit, and a recap or a same-explicit-date mention with the same unit, value and item collapses into the kept event. Two plain undated mentions stay two events.
+13. Review fix, principle 7 narrowed: approximations ("around 70 hours", "about $200") are stored as the stated number. Bounds and vague words ("a couple", "about seventy") still abstain.
+14. Review fix, `date_diff` reads the two named events' own turns: each event phrase is embedded, the owner-scoped nearest user turns (top 12) are scored by shared event tokens, and the date is a date phrase in the naming sentence or the turn timestamp. No quantity row is needed.
+15. Review fix, item match: an item token, or two summary tokens, shared with the question.
 
 Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](../../../docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json).
 
@@ -247,4 +251,5 @@ Exit file: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprin
 |---|---|---|---|---|
 | 0.1 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Design only. Event rows in `quantity_span`, state quantities on `claims`, rules at write time, SQL aggregate in prefetch. Compute-aware: no per-turn model call. |
 | 0.2 | 2026-12-03 | 2026-12-03 | Cursor cloud agent | Review: `NULLS NOT DISTINCT` on the event unique index (Postgres 17 image). State quantities key by attribute subject so budget and salary stay current together. Retry test covers NULL measures. |
+| 0.4 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Review fixes: decisions 11-15 (restatements and running totals, approximations, turn-dated date_diff, summary match). |
 | 0.3 | 2026-12-03 | 2026-12-11 | Grok Bot (Sprint 4) | Implemented behind `quantity_aggregate: false` (V26). Section 7 lists the decisions and the exit file. |
