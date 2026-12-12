@@ -34,7 +34,7 @@ Sprint 4 (ROADMAP item 5), behind a new flag that defaults **off**: `quantity_ag
 - Routed questions: still 65 (count 7, sum_money 16, sum_duration 17, date_diff 16, latest 9); the other 435 are byte-identical to the reference. Exact SQL match against the gold number, before then after: sum_money 3/16 then 6/16, count 0/7 then 1/7, sum_duration 0/17 then 1/17, date_diff 0/16 then 9/16, latest 0/9 then 2/9; total 3/65 then 19/65.
 - Aggregate statement p95 5.81 ms over 65 calls (date_diff p95 6.54 ms, two ANN queries; others under 1.6 ms); gate 40 ms.
 - Flag-off Sprint 3 judged correct on the 65 changed questions: 41/65 (knowledge-update 7/9, multi-session 19/32, single-session-assistant 1/1, single-session-user 2/3, temporal-reasoning 12/20).
-- Judged answer accuracy with the flag on: **not run**. Estimate $0.3392 for the 65 changed questions at the Sprint 3 per-question cost.
+- Judged answer accuracy with the flag on (approved by Ray, card t331s1225): **40/65** on the 65 changed questions, against **41/65** flag off (Sprint 3 gpt-4o judgments). Paired: 2 gained, 3 lost. By type, flag off then flag on: knowledge-update 7/9 then 7/9, multi-session 19/32 then 16/32 (**regression**), single-session-assistant 1/1 then 1/1, single-session-user 2/3 then 2/3, temporal-reasoning 12/20 then 14/20. By route: date_diff 9 then 11, sum_duration 10 then 8, sum_money 12 then 11, count 5 then 5, latest 5 then 5. Two flag-on answers were empty after 5 attempts and are scored wrong; both were already wrong flag off. Spend from the ledgers: answer $0.28783 (65 calls, `anthropic/claude-sonnet-5`), judge $0.036775 (63 calls, `openai/gpt-4o-2024-08-06`), total **$0.324605**. The flag stays off.
 
 ## [1.2.1] - 2026-12-10
 

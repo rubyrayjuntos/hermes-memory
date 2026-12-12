@@ -364,7 +364,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 5. Typed quantity rows and SQL aggregate
 
-**Core. Sprint 4.** Status: **In review** (branch `feat/sprint4-typed-facts`). Evidence: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json). Flag `quantity_aggregate` defaults off. Off is byte-identical to the reference on 500/500. Retrieval completeness is unchanged (353/500 all gold sessions). After the review fixes, exact SQL matches are 19 of 65 routed questions (3 before). Judged accuracy flag on: not run (estimate $0.34).
+**Core. Sprint 4.** Status: **In review** (branch `feat/sprint4-typed-facts`). Evidence: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json). Flag `quantity_aggregate` defaults off. Off is byte-identical to the reference on 500/500. Retrieval completeness is unchanged (353/500 all gold sessions). After the review fixes, exact SQL matches are 19 of 65 routed questions (3 before). Judged accuracy flag on: **40/65** against 41/65 flag off on the 65 changed questions; multi-session 16/32 against 19/32 (regression), temporal-reasoning 14/20 against 12/20. Spend $0.324605. The flag stays off.
 
 **Goal.** Rules write counts, amounts, units, currency, and event dates. Prefetch answers count, sum, date-diff, and latest from SQL. No general model per turn. Flag default off until the exit file shows no category regression.
 

@@ -171,10 +171,40 @@
   "database": "hermes_memory_eval_lme500_v25 (reused LongMemEval *_eval database, V26 applied)",
   "defaults_changed": false,
   "flag": "quantity_aggregate (default false)",
-  "git_sha": "2b5c9e0",
+  "git_sha": "f4c74d1",
   "judged_accuracy_flag_on": {
+    "answer_failed_flag_on": 2,
+    "answer_failed_note": "two flag-on answers were empty after 5 attempts and are scored wrong; both were already wrong flag off",
+    "answer_model": "anthropic/claude-sonnet-5 (Sprint 3 answer model)",
+    "by_route": {
+      "count": {
+        "flag_off_correct": 5,
+        "flag_on_correct": 5,
+        "n": 7
+      },
+      "date_diff": {
+        "flag_off_correct": 9,
+        "flag_on_correct": 11,
+        "n": 16
+      },
+      "latest": {
+        "flag_off_correct": 5,
+        "flag_on_correct": 5,
+        "n": 9
+      },
+      "sum_duration": {
+        "flag_off_correct": 10,
+        "flag_on_correct": 8,
+        "n": 17
+      },
+      "sum_money": {
+        "flag_off_correct": 12,
+        "flag_on_correct": 11,
+        "n": 16
+      }
+    },
     "commands": [
-      "python3 lme_generate_tiered.py --arm quantity_aggregate --qids-file <changed_qids.txt> --answer-cap-usd 0.45",
+      "python3 lme_generate_tiered.py --arm quantity_aggregate --qids-file \"$LME_ARTIFACT_DIR/changed_qids.txt\" --answer-cap-usd 0.45",
       "python3 lme_judge.py --arm quantity_aggregate --judge-cap-usd 0.10"
     ],
     "cost_basis": "Sprint 3 baseline arm answer_cost_usd + judge_cost_usd over 500 questions, docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json",
@@ -211,9 +241,677 @@
         "n": 65
       }
     },
+    "flag_on_by_question_type": {
+      "knowledge-update": {
+        "correct": 7,
+        "n": 9
+      },
+      "multi-session": {
+        "correct": 16,
+        "n": 32
+      },
+      "single-session-assistant": {
+        "correct": 1,
+        "n": 1
+      },
+      "single-session-user": {
+        "correct": 2,
+        "n": 3
+      },
+      "temporal-reasoning": {
+        "correct": 14,
+        "n": 20
+      }
+    },
+    "flag_on_total": {
+      "correct": 40,
+      "n": 65
+    },
+    "judge_model": "openai/gpt-4o-2024-08-06",
+    "paired_by_question_type": {
+      "knowledge-update": {
+        "flag_off_correct": 7,
+        "flag_on_correct": 7,
+        "gained": 0,
+        "lost": 0,
+        "n": 9
+      },
+      "multi-session": {
+        "flag_off_correct": 19,
+        "flag_on_correct": 16,
+        "gained": 0,
+        "lost": 3,
+        "n": 32
+      },
+      "single-session-assistant": {
+        "flag_off_correct": 1,
+        "flag_on_correct": 1,
+        "gained": 0,
+        "lost": 0,
+        "n": 1
+      },
+      "single-session-user": {
+        "flag_off_correct": 2,
+        "flag_on_correct": 2,
+        "gained": 0,
+        "lost": 0,
+        "n": 3
+      },
+      "temporal-reasoning": {
+        "flag_off_correct": 12,
+        "flag_on_correct": 14,
+        "gained": 2,
+        "lost": 0,
+        "n": 20
+      }
+    },
+    "paired_total": {
+      "flag_off_correct": 41,
+      "flag_on_correct": 40,
+      "gained": 2,
+      "lost": 3,
+      "n": 65
+    },
+    "per_question": [
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "08f4fc43",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "10d9b85a",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "129d1232",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "1a8a66a6",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "1c549ce4",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "1cea1afa",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "28dc39ac",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "2a1811e2",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "2b8f3739",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "2ebe6c90",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "311778f1",
+        "question_type": "single-session-user",
+        "route": "sum_duration",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "3fdac837",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "46a3abf7",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4baee567",
+        "question_type": "single-session-assistant",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4bc144e2",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "4d6b87c8",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "5a7937c8",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "5c40ec5b",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "603deb26",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "618f13b2",
+        "question_type": "knowledge-update",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "6cb6f249",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "6d550036",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": true,
+        "flag_on_correct": false,
+        "question_id": "7024f17c",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "71315a70",
+        "question_type": "knowledge-update",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "720133ac",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "7527f7e2",
+        "question_type": "single-session-user",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "85fa3a3f",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "88432d0a",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "88432d0a_abs",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "89941a93",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "8c18457d",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "9aaed6a3",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "a2f3aa27",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "a3332713",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "a346bb18",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": true,
+        "flag_on_correct": false,
+        "question_id": "aae3761f",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "b5ef892d",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "b86304ba",
+        "question_type": "single-session-user",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "b9cfe692",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "d851d5ba",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "e5ba910e_abs",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "e831120c",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "ed4ddc30",
+        "question_type": "knowledge-update",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "edced276",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "edced276_abs",
+        "question_type": "multi-session",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "ef9cf60a",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "f0853d11",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "f0e564bc",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_1916e0ea",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_194be4b3",
+        "question_type": "multi-session",
+        "route": "latest",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1d4ab0c9",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1d80365e",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_1e4a8aeb",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_4ef30696",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_4fc4f797",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_59149c77",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_61e13b3c",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_74aed68e",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_7a0daae1",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_8e165409",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_a1b77f9c",
+        "question_type": "temporal-reasoning",
+        "route": "sum_duration",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": false,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": false,
+        "question_id": "gpt4_d84a3211",
+        "question_type": "multi-session",
+        "route": "sum_money",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_e05b82a6",
+        "question_type": "multi-session",
+        "route": "count",
+        "sql_exact_match": false
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_e414231e",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      },
+      {
+        "flag_off_correct": true,
+        "flag_on_answer_failed": false,
+        "flag_on_correct": true,
+        "question_id": "gpt4_fa19884c",
+        "question_type": "temporal-reasoning",
+        "route": "date_diff",
+        "sql_exact_match": true
+      }
+    ],
     "qids_file": "changed_qids.txt, 65 question ids (local, ids only)",
     "questions_with_changed_injection": 65,
-    "status": "not run, awaiting Ray's go",
+    "scope": "the 65 questions whose injection changed with the flag on; flag-off = Sprint 3 baseline judgments for the same questions",
+    "spend": {
+      "answer_calls": 65,
+      "answer_usd": 0.28783000000000003,
+      "judge_calls": 63,
+      "judge_usd": 0.036775,
+      "source": "ledgers sweep_quantity_aggregate.json and judge_sweep_quantity_aggregate.json (local)",
+      "stop_rule_usd": 0.5,
+      "total_usd": 0.324605
+    },
+    "status": "run (approved by Ray, card t331s1225)",
     "stop_rule": "do not run if the estimate exceeds 0.50 USD"
   },
   "machine": "Ray's Quadro T1000 4 GB",
