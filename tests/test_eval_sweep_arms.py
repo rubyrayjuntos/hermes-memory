@@ -49,6 +49,7 @@ def test_arm_list_is_exactly_the_roadmap_and_spec_fixed_arms():
         "hybrid",
         "combined_k48",
         "quantity_aggregate",
+        "quantity_aggregate_4b",
     ]
     assert set(SWEEP_ARMS) == set(ARM_ORDER)
     # tiered on/off are the existing conditions, not new arms.
@@ -446,3 +447,18 @@ def test_restrict_to_qids_keeps_order_and_only_listed_ids(tmp_path):
     f.write_text("q3\n\nq1\n# comment\nzz\n")
     assert restrict_to_qids(["q1", "q2", "q3"], f) == ["q1", "q3"]
     assert restrict_to_qids(["q1", "q2"], None) == ["q1", "q2"]
+
+
+
+def test_quantity_aggregate_4b_arm_enables_the_candidate_routes_only():
+    cfg = _cfg()
+    apply_arm(cfg, SWEEP_ARMS["quantity_aggregate_4b"])
+    assert cfg.quantity_aggregate is True
+    assert tuple(cfg.quantity_aggregate_routes) == ("date_diff", "count", "sum_money", "sum_duration")
+    assert (cfg.vector_k, cfg.retrieval_mode, cfg.tiered_injection, cfg.min_similarity) == (12, "vector", True, 0.58)
+    assert config_record_from_cfg(cfg)["quantity_aggregate_routes"] == ["date_diff", "count", "sum_money",
+                                                                        "sum_duration"]
+    plain = _cfg()
+    apply_arm(plain, SWEEP_ARMS["quantity_aggregate"])
+    assert tuple(plain.quantity_aggregate_routes) == ("date_diff",)
+

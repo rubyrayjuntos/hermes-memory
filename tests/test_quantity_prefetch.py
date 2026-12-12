@@ -109,11 +109,12 @@ async def test_aggregate_line_carves_the_excerpt_budget_not_grows_it():
     assert on.count("<span ") <= off.count("<span ")
 
 
-async def test_empty_aggregate_still_attaches_excerpts():
+async def test_empty_date_diff_still_attaches_excerpts():
+    # A date_diff miss keeps its "no stored quantity" line; a count / sum / latest miss injects
+    # nothing (Sprint 4b, test_a_sum_miss_injects_nothing_and_matches_flag_off).
     store = _Store(value=None)
-    block = await _provider(store, quantity_aggregate=True,
-                            quantity_aggregate_routes=["date_diff", "sum"])._aprefetch(
-        "How much did I spend on coffee in total?")
+    block = await _provider(store, quantity_aggregate=True)._aprefetch(
+        "How many days passed between my dentist visit and my eye exam?")
     assert 'value="none"' in block and "no stored quantity" in block
     assert "<span " in block
 
@@ -214,3 +215,40 @@ async def test_enabling_count_route_restores_its_line():
         "How many times did I ride Space Mountain?")
     assert store.aggregate_calls == [("agent-a", "count")]
     assert '<aggregate op="count"' in block
+
+
+
+# --- Sprint 4b: a count / sum / latest miss injects nothing; per-kind sum routes ------------------
+
+async def test_a_sum_miss_injects_nothing_and_matches_flag_off():
+    store = _Store(value=None)
+    on = await _provider(store, quantity_aggregate=True,
+                         quantity_aggregate_routes=["date_diff", "sum"])._aprefetch(
+        "How much did I spend on coffee in total?")
+    off = await _provider(_Store(value=None))._aprefetch("How much did I spend on coffee in total?")
+    assert store.aggregate_calls == [("agent-a", "sum")]
+    assert on == off and "<aggregate" not in on
+
+
+def test_quantity_aggregate_routes_accepts_sum_money_and_sum_duration(tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    home.mkdir()
+    (home / "config.yaml").write_text(
+        "hybrid_age:\n  quantity_aggregate_routes: [date_diff, sum_money, count]\n  dsn: postgres://x@h/db_eval\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HYBRID_AGE_DSN", "postgres://x@h/db_eval")
+    monkeypatch.chdir(tmp_path)
+    assert list(load_config().quantity_aggregate_routes) == ["date_diff", "sum_money", "count"]
+
+
+async def test_sum_money_route_does_not_enable_duration_sums():
+    money_store, hours_store = _Store(), _Store()
+    money = await _provider(money_store, quantity_aggregate=True,
+                            quantity_aggregate_routes=["date_diff", "sum_money"])._aprefetch(
+        "How much did I spend on coffee in total?")
+    hours = await _provider(hours_store, quantity_aggregate=True,
+                            quantity_aggregate_routes=["date_diff", "sum_money"])._aprefetch(
+        "How many hours did I spend playing games in total?")
+    assert money_store.aggregate_calls == [("agent-a", "sum")] and "<aggregate" in money
+    assert hours_store.aggregate_calls == [] and "<aggregate" not in hours
+

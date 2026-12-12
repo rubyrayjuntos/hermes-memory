@@ -71,6 +71,8 @@ class Arm:
     min_similarity: float = BASELINE_MIN_SIMILARITY
     requires_claims: bool = False
     quantity_aggregate: bool = False
+    # None keeps the config default (date_diff only); Sprint 4b's judged arm names its routes.
+    quantity_aggregate_routes: tuple[str, ...] | None = None
 
     @property
     def namespace(self) -> str:
@@ -88,7 +90,14 @@ class Arm:
             "neighbors": "+-1 (unchanged)",
             "lexical_arm": False,
             "quantity_aggregate": self.quantity_aggregate,
+            "quantity_aggregate_routes": list(self.quantity_aggregate_routes or _default_routes()),
         }
+
+
+def _default_routes() -> tuple[str, ...]:
+    from hermes_memory.config import HybridAgeConfig
+
+    return tuple(HybridAgeConfig().quantity_aggregate_routes)
 
 
 BASELINE_ARM = Arm("baseline", "tiered_on, vector, k=12, cap 1080, min_similarity 0.58")
@@ -120,6 +129,13 @@ SWEEP_ARMS: dict[str, Arm] = {
             "Sprint 4 quantity_aggregate on (typed quantity rows + SQL aggregate line), everything else "
             "baseline; needs the rules quantity backfill on the eval database first",
             quantity_aggregate=True,
+        ),
+        Arm(
+            "quantity_aggregate_4b",
+            "Sprint 4b: quantity_aggregate on with routes date_diff, count, sum_money, sum_duration (rules v2 "
+            "precision pass); needs the v2 rules quantity backfill on the eval database first",
+            quantity_aggregate=True,
+            quantity_aggregate_routes=("date_diff", "count", "sum_money", "sum_duration"),
         ),
     )
 }
@@ -191,6 +207,7 @@ def config_record_from_cfg(cfg, tokens_module=None) -> dict:
         "neighbors": "+-1 (unchanged)",
         "lexical_arm": False,
         "quantity_aggregate": bool(getattr(cfg, "quantity_aggregate", False)),
+        "quantity_aggregate_routes": list(getattr(cfg, "quantity_aggregate_routes", _default_routes())),
     }
 
 
@@ -253,6 +270,7 @@ def apply_arm(cfg, arm: Arm):
     cfg.tiered_injection = arm.tiered_injection
     cfg.min_similarity = arm.min_similarity
     cfg.quantity_aggregate = arm.quantity_aggregate
+    cfg.quantity_aggregate_routes = tuple(arm.quantity_aggregate_routes or _default_routes())
     cfg.max_tokens = max_tokens_for_cap(arm.injection_cap, tok)
     if cfg.max_tokens > tok.INJECTION_HARD_CAP:
         return install_injection_cap(tok, arm.injection_cap)

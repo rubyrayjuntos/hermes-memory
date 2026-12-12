@@ -112,7 +112,8 @@ class HybridAgeConfig:
 
 
 MEMORY_SCOPES = ("shared", "session")
-QUANTITY_AGGREGATE_ROUTES = ("count", "sum", "date_diff", "latest")
+# "sum" enables both kinds; "sum_money" / "sum_duration" enable one (Sprint 4b).
+QUANTITY_AGGREGATE_ROUTES = ("count", "sum", "sum_money", "sum_duration", "date_diff", "latest")
 SHARED_AGENT_IDENTITY = "default"
 
 
@@ -581,7 +582,7 @@ CONFIG_SCHEMA_FIELDS = [
     },
     {
         "key": "quantity_aggregate_routes",
-        "description": "Aggregate routes that may inject when quantity_aggregate is on: any of count, sum, date_diff, latest. Default date_diff only; the judged run found sum_duration and sum_money worse.",
+        "description": "Aggregate routes that may inject when quantity_aggregate is on: any of count, sum (or sum_money / sum_duration), date_diff, latest. Default date_diff only; the judged run found sum_duration and sum_money worse.",
         "secret": False,
         "required": False,
         "default": ["date_diff"],

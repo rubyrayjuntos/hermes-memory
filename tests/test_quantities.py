@@ -36,7 +36,7 @@ def _states(text, anchor=None):
 
 def test_extractor_identity_is_pinned():
     assert QUANTITY_EXTRACTOR == "rules_quantity"
-    assert QUANTITY_RULES_VERSION == "1"
+    assert QUANTITY_RULES_VERSION == "2"
 
 
 def test_three_times_is_one_event_with_count_value_3():
@@ -486,3 +486,121 @@ def test_wider_state_counts(text, subject, value):
 
 def test_state_count_skips_units_and_times():
     assert [q for q in extract_quantities("I've got 2 hours left before the show.") if q["kind"] == "state"] == []
+
+
+
+# --- Sprint 4b (ROADMAP item 5b): precision before injection ------------------------------------
+# Questions and turns below are paraphrases written for these tests, not benchmark text.
+
+from hermes_memory.quantities import select_rows  # noqa: E402
+
+
+def _srow(value, *, unit="usd", item="", summary="", mention="event", event_date=None, t=1, span=None):
+    row = _row(value, unit=unit, item=item, mention=mention, event_date=event_date, t=t, span=span)
+    row["summary"] = summary
+    return row
+
+
+def test_used_to_habits_are_not_events():
+    assert _events("I used to swim laps four times a week, each time for 2 hours.") == []
+
+
+def test_each_time_durations_are_not_one_event():
+    assert [e for e in _events("I go running on Sundays, each time for 3 hours.") if e["unit"] == "hour"] == []
+
+
+@pytest.mark.parametrize("text", [
+    "I've managed to finish two podcasts series in the last five weeks.",
+    "I've read four novels over the past three weeks.",
+])
+def test_a_time_window_is_not_an_event_duration(text):
+    assert [e for e in _events(text) if e["unit"] in ("week", "day", "hour", "minute")] == []
+
+
+def test_can_manage_is_a_plan_not_an_event():
+    assert _events("I think I can manage to finish the next one in 4-6 weeks.") == []
+
+
+def test_last_time_marks_a_recap():
+    [ev] = _events("I bought him a cooking class voucher last time, which was $90.")
+    assert ev["mention"] == "recap"
+
+
+def test_router_exceeding_a_target_is_not_a_sum():
+    assert classify_aggregate("How many minutes did I beat my goal by, or exceed it, in the 10k?").route == "lookup"
+    assert classify_aggregate("How many minutes did I exceed my target time by in the half marathon?").route == "lookup"
+
+
+def test_router_total_number_of_days_is_a_duration_sum():
+    q = classify_aggregate("What is the total number of days I spent in Lisbon and Porto?")
+    assert q.route == "sum" and q.unit_class == "duration" and q.target_unit == "day"
+
+
+def test_router_splits_named_items_and_keeps_for_and_at_as_context():
+    q = classify_aggregate("What is the total cost of the dog leash, the water bowl and the chew toy I got for Rex?")
+    assert len(q.groups) == 3
+    items = [set(g[0]) for g in q.groups]
+    assert {"leash"} <= items[0] and {"bowl"} <= items[1] and {"chew", "toy"} <= items[2]
+    assert "rex" not in items[2] and "rex" in q.groups[2][1]
+    assert q.multi is True
+    single = classify_aggregate("How much did I spend on a vintage lamp?")
+    assert len(single.groups) == 1 and single.multi is False
+
+
+def test_select_rows_needs_every_named_item_or_abstains():
+    q = classify_aggregate("What is the total amount I spent on the rain jacket and the hiking poles?")
+    jacket = _srow(120, item="rain jacket", summary="I bought a rain jacket for $120.", t=1)
+    assert select_rows(q, [jacket]) == []
+    poles = _srow(60, item="hiking poles", summary="The hiking poles were $60.", t=2)
+    assert [r["amount"] for r in select_rows(q, [jacket, poles])] == [Decimal(120), Decimal(60)]
+
+
+def test_select_rows_drops_a_row_that_only_names_the_context():
+    q = classify_aggregate("What is the total cost of the dog leash and the chew toy I got for Rex?")
+    rows = [_srow(25, item="dog leash", summary="The dog leash was $25.", t=1),
+            _srow(8, item="chew toy rex", summary="I got a chew toy for Rex for $8.", t=2),
+            _srow(70, item="dog bed rex", summary="I also got a new dog bed for Rex, it was $70.", t=3)]
+    assert sorted(int(r["amount"]) for r in select_rows(q, rows)) == [8, 25]
+
+
+def test_select_rows_a_place_is_not_the_thing_asked_for():
+    q = classify_aggregate("How much cashback did I earn at FreshCo last Friday?")
+    rows = [_srow(60, item="groceries freshco friday", summary="I spent $60 on groceries at FreshCo last Friday.")]
+    assert select_rows(q, rows) == []
+
+
+def test_select_rows_a_total_over_one_row_abstains():
+    q = classify_aggregate("How much money did I spend on board games in total?")
+    one = _srow(45, item="board games", summary="I bought two board games for $45.", t=1)
+    assert select_rows(q, [one]) == []
+    two = _srow(30, item="board game", summary="Another board game cost me $30.", t=2)
+    assert len(select_rows(q, [one, two])) == 2
+    plain = classify_aggregate("How much did I spend on a vintage lamp?")
+    lamp = _srow(80, item="vintage lamp", summary="The vintage lamp was $80.")
+    assert len(select_rows(plain, [lamp])) == 1
+
+
+def test_select_rows_across_all_events_is_a_total_cue():
+    q = classify_aggregate("How many times did I ride the ferris wheel across all the fairs I went to?")
+    one = _srow(2, unit="count", item="ferris wheel", summary="I rode the ferris wheel twice.")
+    assert select_rows(q, [one]) == []
+
+
+def test_running_totals_follow_the_stated_date_before_the_session_time():
+    rows = [_row(6, unit="count", item="wore boots", mention="running_total", event_date=date(2026, 5, 29), t=2),
+            _row(4, unit="count", item="worn boots", mention="running_total", event_date=date(2026, 5, 27), t=6)]
+    [kept] = collapse_restatements(rows)
+    assert kept["count_value"] == Decimal(6)
+
+
+def test_an_event_that_restates_the_running_total_collapses_into_it():
+    rows = [_row(2, unit="count", item="weve met up already", mention="running_total", t=1),
+            _row(2, unit="count", item="weve met up before", t=2)]
+    assert len(collapse_restatements(rows)) == 1
+
+
+
+
+def test_a_dash_starts_a_new_clause_for_the_habit_check():
+    [ev] = _events("It shows what a team can do - we raised $900 for the hospital.")
+    assert ev["amount"] == Decimal(900)

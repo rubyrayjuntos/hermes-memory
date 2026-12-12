@@ -361,3 +361,34 @@ async def test_date_diff_reads_turn_dates_when_the_turns_carry_no_number(store, 
     # Owner-scoped: another owner sees nothing.
     other = await store.date_diff_from_turns("bob", q, [_vec(0), _vec(1)])
     assert other.value is None and other.rows == 0
+
+
+
+# --- Sprint 4b: named-item coverage and context-only matches (paraphrased turns) ------------------
+
+@pytest.mark.asyncio
+async def test_a_two_item_total_abstains_when_one_item_has_no_rows(store, db_pool, clean_hermes_test_db):
+    text = "I bought a rain jacket for $120."
+    a = await _span_with(store, db_pool, "alice", 1, text)
+    await _write(db_pool, a, text)
+    q = classify_aggregate("What is the total amount I spent on the rain jacket and the hiking poles?")
+    r = await store.aggregate_quantities("alice", q)
+    assert r.value is None and r.rows == 0
+    other = "The hiking poles were $60."
+    b = await _span_with(store, db_pool, "alice", 2, other, session="s2")
+    await _write(db_pool, b, other)
+    r = await store.aggregate_quantities("alice", q)
+    assert r.value == Decimal(180) and r.rows == 2
+
+
+@pytest.mark.asyncio
+async def test_a_row_naming_only_the_context_is_not_summed(store, db_pool, clean_hermes_test_db):
+    texts = ["I got a dog leash for $25.", "I got a chew toy for Rex for $8.",
+             "I also got a new dog bed for Rex, it was $70."]
+    for m, text in enumerate(texts, start=1):
+        s = await _span_with(store, db_pool, "alice", m, text, session=f"s{m}")
+        await _write(db_pool, s, text)
+    r = await store.aggregate_quantities(
+        "alice", classify_aggregate("What is the total cost of the dog leash and the chew toy I got for Rex?"))
+    assert r.value == Decimal(33) and r.rows == 2
+

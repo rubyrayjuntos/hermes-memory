@@ -1654,8 +1654,8 @@ class HybridAgeMemoryProvider(MemoryProvider):
         aq = classify_aggregate(query)
         if aq.route == "lookup":
             return ""
-        enabled = getattr(self.config, "quantity_aggregate_routes", ("date_diff",)) or ()
-        if aq.route not in tuple(enabled):
+        enabled = tuple(getattr(self.config, "quantity_aggregate_routes", ("date_diff",)) or ())
+        if aq.route not in enabled and not (aq.route == "sum" and f"sum_{aq.unit_class}" in enabled):
             return ""  # a disabled route keeps today's bytes (count / sum / latest by default)
         fetch = getattr(self.store, "aggregate_quantities", None)
         if not callable(fetch):
@@ -1678,6 +1678,8 @@ class HybridAgeMemoryProvider(MemoryProvider):
         except Exception:
             logger.warning("quantity aggregate failed; excerpts only", exc_info=True)
             return ""
+        if aq.route != "date_diff" and (result.value is None or result.rows == 0):
+            return ""  # Sprint 4b: a count / sum / latest miss injects nothing (flag-off bytes)
         return format_aggregate_line(result)
 
     def _enrich_query(self, query: str) -> str:

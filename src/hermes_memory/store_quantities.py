@@ -10,7 +10,6 @@ fields, a bounded redacted summary, and the SHA-256 of that summary.
 """
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional, Sequence
@@ -20,9 +19,10 @@ from .quantities import (
     QUANTITY_EXTRACTOR,
     AggregateQuery,
     AggregateResult,
-    collapse_restatements,
     event_date_from_turn,
+    select_rows,
 )
+from .quantities import stem as _stem
 from .reception import normalize_surface
 from .store_claims import RULES_EXTRACTOR, record_rule_claims_on_conn, span_info
 from .versions import QUANTITY_RULES_VERSION, RULES_VERSION
@@ -53,24 +53,11 @@ _UNIT_SQL = {
 _TURN_K = 12
 
 
-def _stem(tok: str) -> str:
-    return tok[:-1] if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss") else tok
-
-
-_WORD = re.compile(r"[a-z0-9]+")
-
-
-def _matches(row, tokens: set[str]) -> bool:
-    if row["item_hit"]:
-        return True
-    summary = set(_WORD.findall((row["summary"] or "").lower()))
-    return len({_stem(t) for t in summary & tokens}) >= 2
-
-
-async def _matched_rows(conn, owner: str, tokens: list[str], unit_class: str) -> list[dict]:
-    rows = await conn.fetch(_CANDIDATES.format(unit_sql=_UNIT_SQL[unit_class]), owner, tokens)
-    wanted = set(tokens)
-    return collapse_restatements([dict(r) for r in rows if _matches(r, wanted)])
+async def _matched_rows(conn, owner: str, query: AggregateQuery, unit_class: str) -> list[dict]:
+    """Candidate rows share a token with the question; select_rows keeps the ones that name one of
+    its items, collapses restatements, and returns [] when the total would be partial (Sprint 4b)."""
+    rows = await conn.fetch(_CANDIDATES.format(unit_sql=_UNIT_SQL[unit_class]), owner, list(query.item_tokens))
+    return select_rows(query, [dict(r) for r in rows])
 
 
 async def write_quantities_on_conn(conn, span_id: int, rows: Sequence[dict], *,
@@ -149,18 +136,18 @@ async def aggregate_quantities_on_conn(conn, owner: str, query: AggregateQuery) 
     if route == "count":
         if not tokens:
             return _empty(query, "count")
-        kept = await _matched_rows(conn, owner, tokens, "count")
+        kept = await _matched_rows(conn, owner, query, "count")
         return _sum_result(query, kept, "count", lambda r: r["count_value"])
     if route == "sum" and query.unit_class == "money":
         if not tokens:
             return _empty(query, "usd")
-        kept = await _matched_rows(conn, owner, tokens, "money")
+        kept = await _matched_rows(conn, owner, query, "money")
         return _sum_result(query, kept, "usd", lambda r: r["amount"])
     if route == "sum" and query.unit_class == "duration":
         target = query.target_unit or "hour"
         if not tokens:
             return _empty(query, target)
-        kept = await _matched_rows(conn, owner, tokens, "duration")
+        kept = await _matched_rows(conn, owner, query, "duration")
         if not kept:
             return _empty(query, target)
         if query.target_unit is None:

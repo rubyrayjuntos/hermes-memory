@@ -86,7 +86,7 @@ def _load_jsonl(path: Path) -> dict:
     return out
 
 
-def run(phase: str, limit: int | None) -> None:
+def run(phase: str, limit: int | None, routes: tuple[str, ...] | None = None) -> None:
     from scripts.eval_answer_only import apply_baseline
 
     from hermes_memory.config import load_config
@@ -105,6 +105,8 @@ def run(phase: str, limit: int | None) -> None:
     apply_baseline(cfg)
     cfg.tiered_injection = True
     cfg.quantity_aggregate = phase == "on"
+    if routes is not None:
+        cfg.quantity_aggregate_routes = tuple(routes)
     provider = HybridAgeMemoryProvider(config=cfg)
     timings: list[float] = []
     print(f"{phase}: {len(done)} done, {len(todo)} to run", flush=True)
@@ -114,6 +116,8 @@ def run(phase: str, limit: int | None) -> None:
         provider.initialize(session_id=f"{owner}:gen", agent_identity=owner)
         provider.config.tiered_injection = True
         provider.config.quantity_aggregate = phase == "on"
+        if routes is not None:
+            provider.config.quantity_aggregate_routes = tuple(routes)
         store = provider.store
         real = getattr(store, "aggregate_quantities", None)
         agg_ms: list[float] = []
@@ -172,6 +176,7 @@ def run(phase: str, limit: int | None) -> None:
             "route_bucket": route_bucket(aq.route, aq.unit_class),
             "aggregate": parse_aggregate(injected),
             "aggregate_ms": agg_ms[0] if agg_ms else None,
+            "routes_enabled": list(provider.config.quantity_aggregate_routes) if phase == "on" else [],
         }
         with open(path, "a") as fh:
             fh.write(json.dumps(row) + "\n")
@@ -205,6 +210,9 @@ def previous_run_summary(prev: dict) -> dict:
     """Counts only from an earlier exit JSON, so a rerun shows before and after side by side."""
     routes = {b: {k: e.get(k) for k in ("routed", "aggregate_nonempty", "sql_exact_match")}
               for b, e in (prev.get("aggregate_routes") or {}).items()}
+    for e in routes.values():
+        if e.get("aggregate_nonempty") is not None and e.get("sql_exact_match") is not None:
+            e["injected_but_wrong"] = e["aggregate_nonempty"] - e["sql_exact_match"]
     bf = prev.get("backfill") or {}
     return {
         "git_sha": prev.get("git_sha"),
@@ -252,10 +260,12 @@ def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace
         report.update(json.loads(extra_json.read_text()))  # counts-only sections written by other steps
     for p in PHASES:
         rows = [phases[p][q] for q in qids if q in phases[p]]
+        if not rows:
+            continue  # a phase not run for this report (Sprint 4b reruns off_post and on only)
         entry = {"questions": len(rows), "retrieval_completeness": completeness(rows),
                  "prefetch_latency_s": {"p50": _pct([r["lookup_latency_s"] for r in rows], 0.5),
                                         "p95": _pct([r["lookup_latency_s"] for r in rows], 0.95)}}
-        if p == "off_pre":
+        if p.startswith("off"):
             same = sum(1 for r in rows if r["question_id"] in ref
                        and ref[r["question_id"]].get("injected_sha256") == r["injected_sha256"])
             entry["byte_identical_to_reference"] = same
@@ -314,6 +324,9 @@ def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace
                       != on["injected_sha256"]})
     for e in buckets.values():
         e["sql_exact_match_rate_of_routed"] = (e["sql_exact_match"] / e["routed"]) if e["routed"] else None
+        # Sprint 4b: a nonempty aggregate that is not the gold number (what hurt multi-session).
+        e["injected_but_wrong"] = e["aggregate_nonempty"] - e["sql_exact_match"]
+    report["routes_enabled_on"] = sorted({r for q in qids for r in phases["on"][q].get("routes_enabled", [])})
     report["aggregate_routes"] = buckets
     report["routed_questions"] = per_q
     agg_ms = [phases["on"][q].get("aggregate_ms") for q in qids]
@@ -353,6 +366,8 @@ def main(argv=None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--phase", choices=PHASES, required=True)
     r.add_argument("--limit", type=int, default=None)
+    r.add_argument("--routes", default=None,
+                   help="comma list for quantity_aggregate_routes in the on phase (default: the config default)")
     s = sub.add_parser("summarize")
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("--backfill-json", type=Path, default=None)
@@ -367,7 +382,8 @@ def main(argv=None) -> int:
                    help="counts-only JSON merged into the report (for example the judged section)")
     args = ap.parse_args(argv)
     if args.cmd == "run":
-        run(args.phase, args.limit)
+        routes = tuple(x.strip() for x in args.routes.split(",") if x.strip()) if args.routes else None
+        run(args.phase, args.limit, routes)
     else:
         summarize(args.out, args.backfill_json, args.judge_file, args.reference_trace,
                   args.answer_cost_usd, args.judge_cost_usd, args.git_sha, args.previous_json, args.extra_json)

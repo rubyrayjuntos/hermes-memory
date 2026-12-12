@@ -16,8 +16,8 @@ from __future__ import annotations
 import hashlib
 import html
 import re
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
@@ -73,7 +73,7 @@ _RUNNING_TOTAL = re.compile(
     r"|\b(?:times?|hours?|minutes?|days?|weeks?|twice|once)\s+now\b", re.IGNORECASE)
 _RECAP = re.compile(
     r"\b(?:recently|the other day|as I (?:mentioned|said)|like I (?:said|mentioned)|I (?:told you|mentioned)"
-    r"|as mentioned|remember)\b", re.IGNORECASE)
+    r"|as mentioned|remember|last time)\b", re.IGNORECASE)
 _ABSTAIN_SENTENCE = re.compile(
     r"^\s*(?:if|should|would|could|can|do|does|did|is|are|am|will|have|has)\b", re.IGNORECASE)
 _MODAL = re.compile(
@@ -363,8 +363,19 @@ def _states_in(sentence: str, s_off: int, taken: list[tuple[int, int]]) -> list[
     return out
 
 
+# Sprint 4b, events only (state claims keep their V25/V26 rules): a habit ("used to", "each time")
+# and an ability or plan ("I think I can manage to") are not one event.
+_EVENT_HABIT = re.compile(r"\b(?:used to|each time|every time|can|could)\b", re.IGNORECASE)
+# "... in the last six weeks" is the window a count happened in, not how long one event took.
+_WINDOW_BEFORE = re.compile(r"\b(?:in|over|during|within|for)\s+the\s+(?:last|past)\s*$", re.IGNORECASE)
+
+
 def _blocked(sentence: str, a: int, *, hedge: bool = True) -> bool:
     if hedge and _HEDGE_BEFORE.search(sentence[:a]):
+        return True
+    if re.search(r"\bused to\b", sentence[:a], re.IGNORECASE):
+        return True
+    if _EVENT_HABIT.search(re.split(r"[,;:]|\s-\s", sentence[:a])[-1]):
         return True
     return _sentence_abstains(sentence, a)
 
@@ -438,6 +449,8 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor, 
                 continue
             if _RELATIVE_AFTER.match(sentence[b:]) or _RATE_AFTER.match(sentence[b:]):
                 continue
+            if _WINDOW_BEFORE.search(sentence[:a]):
+                continue
             value, unit = measure(m)
             if value <= Decimal("0.5") and rx is _HALF_AFTER_N:
                 continue
@@ -449,7 +462,7 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor, 
             continue
         if _RELATIVE_AFTER.match(sentence[b:]) or _RATE_AFTER.match(sentence[b:]):
             continue
-        if _EVERY_BEFORE.search(sentence[:a]):
+        if _EVERY_BEFORE.search(sentence[:a]) or _WINDOW_BEFORE.search(sentence[:a]):
             continue
         n = _to_decimal(m["n"])
         if n is None or n <= 0:
@@ -494,11 +507,18 @@ _LATEST_OPENER = re.compile(r"\b(?:how many|how much|what(?:'s| is| was) my|what
 _NOT_AGGREGATE_Q = re.compile(
     r"\b(?:more|less|fewer|difference|compared?|cheaper|save|saved|saving|savings|discount|each|apiece"
     r"|per|average|typical|typically|usually|ago|most recent|last time|first time|percent|percentage"
-    r"|when|years|months|a (?:day|week|month|year))\b",
+    r"|when|years|months|a (?:day|week|month|year)|exceed|exceeded)\b",
     re.IGNORECASE)
 _TOTAL_CUE = re.compile(r"\b(?:total|in total|altogether|combined|in all|all together)\b", re.IGNORECASE)
 _HOW_LONG = re.compile(r"\bhow (?:long|much time)\b", re.IGNORECASE)
-_DURATION_Q = re.compile(r"\bhow many (hours|minutes|days|weeks)\b", re.IGNORECASE)
+_DURATION_Q = re.compile(r"\b(?:how many|number of) (hours|minutes|days|weeks)\b", re.IGNORECASE)
+# Sprint 4b: the named items of a count / sum question, split on "," and "and"; a trailing "for X" /
+# "at X" phrase is context (who it was for, where), not the thing asked about.
+_GROUP_SPLIT = re.compile(r"[,;&]|\band\b", re.IGNORECASE)
+_CONTEXT_PREP = re.compile(r"\b(?:for|at)\b", re.IGNORECASE)
+_GENERIC_ITEM = frozenset("old recent purchased bought main little big few several whole entire latest".split())
+_MULTI_CUE = re.compile(r"\b(?:total|altogether|combined|in all|all together|all (?:the|my|of)|across)\b",
+                        re.IGNORECASE)
 _MONEY_SUM_Q = re.compile(r"\b(?:how much|total)\b", re.IGNORECASE)
 _COUNT_Q_RE = re.compile(r"\b(?:how many|number of) times\b", re.IGNORECASE)
 _MONEY_Q = re.compile(r"\b(?:money|spend|spent|cost|costs|pay|paid|raise|raised|price|dollars?|earn|earned"
@@ -516,6 +536,10 @@ class AggregateQuery:
     items: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
     item: str = ""  # the question's item words, for the rendered line
     item_phrases: tuple[str, ...] = ()  # date_diff: the two event phrases, embedded to find their turns
+    # count / sum (Sprint 4b): ((item tokens, context tokens), ...) per named item, and whether the
+    # question asks for a total over several things ("in total", "combined", "across all").
+    groups: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    multi: bool = False
 
 
 @dataclass(frozen=True)
@@ -553,6 +577,24 @@ def _event_phrase(part: str) -> str:
     return p.strip(" ?.!,'\"")[:200]
 
 
+def _item_groups(question: str) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
+    out: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+    for part in _GROUP_SPLIT.split(question):
+        m = _CONTEXT_PREP.search(part)
+        head, ctx = (part[:m.start()], part[m.end():]) if m else (part, "")
+        items = tuple(t for t in _q_tokens(head) if t not in _GENERIC_ITEM)
+        context = tuple(t for t in _q_tokens(ctx) if t not in _GENERIC_ITEM)
+        if items:
+            out.append((items, context))
+        elif context and out:
+            out[-1] = (out[-1][0], out[-1][1] + context)
+    return tuple(out)
+
+
+def _counted(query: AggregateQuery, question: str) -> AggregateQuery:
+    return replace(query, groups=_item_groups(question), multi=bool(_MULTI_CUE.search(question)))
+
+
 def classify_aggregate(question: str) -> AggregateQuery:
     """Keyword router, not a model. Unknown shapes are 'lookup' (today's vector path)."""
     q = (question or "").strip()
@@ -581,15 +623,15 @@ def classify_aggregate(question: str) -> AggregateQuery:
         return AggregateQuery("latest", tokens, unit_class, item=item)
     duration = _DURATION_Q.search(q)
     if duration:
-        return AggregateQuery("sum", tokens, "duration", UNIT_OF[duration.group(1).lower()], item=item)
+        return _counted(AggregateQuery("sum", tokens, "duration", UNIT_OF[duration.group(1).lower()], item=item), q)
     if _HOW_LONG.search(q):
         if _TOTAL_CUE.search(q):
-            return AggregateQuery("sum", tokens, "duration", None, item=item)
+            return _counted(AggregateQuery("sum", tokens, "duration", None, item=item), q)
         return AggregateQuery("lookup")
     if _COUNT_Q_RE.search(q):
-        return AggregateQuery("count", tokens, "count", item=item)
+        return _counted(AggregateQuery("count", tokens, "count", item=item), q)
     if _MONEY_Q.search(q) and _MONEY_SUM_Q.search(q):
-        return AggregateQuery("sum", tokens, "money", item=item)
+        return _counted(AggregateQuery("sum", tokens, "money", item=item), q)
     return AggregateQuery("lookup")
 
 
@@ -606,6 +648,14 @@ def _same_item(a: str, b: str) -> bool:
     return len(ta & tb) / min(len(ta), len(tb)) >= 0.5
 
 
+def _stated_order(row: dict) -> tuple:
+    t = row.get("event_time") or datetime.min.replace(tzinfo=timezone.utc)
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    d = row.get("event_date") or t.date()
+    return (d, t, row.get("span_id") or 0)
+
+
 def collapse_restatements(rows: list[dict]) -> list[dict]:
     """The rows that are separate events, from the rows one aggregate matched. Pure.
 
@@ -618,16 +668,17 @@ def collapse_restatements(rows: list[dict]) -> list[dict]:
     """
     ordered = sorted(rows, key=lambda r: (r.get("event_time") or datetime.min, r.get("span_id") or 0))
     latest_total: dict[Optional[str], dict] = {}
-    for r in ordered:
+    for r in sorted(ordered, key=_stated_order):  # Sprint 4b: the stated date first, then the session time
         if r.get("mention") == "running_total":
             latest_total[r.get("unit")] = r
     survivors = []
     for r in ordered:
         total = latest_total.get(r.get("unit"))
         if total is not None and r is not total:
-            if r.get("mention") == "running_total" or (r.get("event_time") or datetime.min) <= (
-                    total.get("event_time") or datetime.min):
+            if r.get("mention") == "running_total" or _stated_order(r) <= _stated_order(total):
                 continue
+            if _measure(r) == _measure(total) and _same_item(r.get("item_canon", ""), total.get("item_canon", "")):
+                continue  # "we've met up twice before" restates "twice already"
         survivors.append(r)
     kept: list[dict] = []
     # Per (unit, value) bucket: every kept row, kept recaps, and kept rows by explicit date. A plain
@@ -648,6 +699,46 @@ def collapse_restatements(rows: list[dict]) -> list[dict]:
             recaps_b.append(r)
         if r.get("event_date") is not None:
             by_date_b.setdefault(r.get("event_date"), []).append(r)
+    return kept
+
+
+def stem(tok: str) -> str:
+    return tok[:-1] if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss") else tok
+
+
+_ROW_WORD = re.compile(r"[a-z0-9]+")
+
+
+
+
+def _group_hit(row: dict, items: set[str], context: set[str]) -> bool:
+    """A row is about one named item when its item words or its summary hold at least two of that
+    item's words (one, for a one-word item). Context words ("for Rex", "at the market") never count."""
+    words = {stem(t) for t in (row.get("item_canon") or "").split()}
+    words |= {stem(t) for t in _ROW_WORD.findall((row.get("summary") or "").lower())}
+    hit = words & items
+    if not hit:
+        return False
+    return len(hit) >= min(2, len(items))
+
+
+def select_rows(query: AggregateQuery, rows: list[dict]) -> list[dict]:
+    """The separate events one count / sum answers from, or [] to inject nothing (Sprint 4b). Pure.
+
+    Keeps rows that name one of the question's items, collapses restatements, then abstains when a
+    named item has no row (a partial total is a wrong total) or when a total over several things
+    rests on one row.
+    """
+    groups = query.groups or ((tuple(query.item_tokens), ()),)
+    sets = [({stem(t) for t in items}, {stem(t) for t in context}) for items, context in groups]
+    matched = [r for r in rows if any(_group_hit(r, i, c) for i, c in sets)]
+    kept = collapse_restatements(matched)
+    if not kept:
+        return []
+    if any(not any(_group_hit(r, i, c) for r in kept) for i, c in sets):
+        return []
+    if query.multi and len(sets) == 1 and len(kept) == 1:
+        return []
     return kept
 
 
