@@ -55,9 +55,25 @@ _SENTENCE_RE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
 _DECIMAL_DOT = re.compile(r"(?<=\d)\.(?=\d)")
 _CLAUSE_SPLIT = re.compile(r"[,;:()\u2014]|\s-\s|\bwhich\b|\bthat\b|\band\b|\bbut\b|\bwhile\b", re.IGNORECASE)
 
+# Bounds abstain ("over $1,000", "at least 5 hours"). Approximations ("around 70 hours",
+# "about $200") are stored as the number the user stated (Sprint 4 follow-up decision).
 _HEDGE_BEFORE = re.compile(
-    r"(?:\babout|\baround|\bapproximately|\broughly|\bnearly|\balmost|\bover|\bmore than|\bless than"
-    r"|\bup to|\bat least|\bat most|\bunder|\bsome|~)\s*$", re.IGNORECASE)
+    r"(?:\bover|\bmore than|\bless than|\bup to|\bat least|\bat most|\bunder|\bsome)\s*$", re.IGNORECASE)
+# A question or an aux opener still keeps a number whose own clause is first-person past
+# ("..., which took me 10 hours to complete?").
+_FIRST_PERSON_PAST = re.compile(
+    r"\b(?:took me|cost me|I (?:spent|paid|bought|got|raised|earned|made|sold|drove|rode|ran|walked|watched"
+    r"|read|finished|completed|did|used)|I'?ve (?:spent|paid|made|done|worn|tried|put))\b", re.IGNORECASE)
+_CLAUSE_HEAD_SPLIT = re.compile(r"[,;:]|\bwhich\b|\bthat\b|\band\b|\bbut\b", re.IGNORECASE)
+# Mention aspect (V26 quantity_span.mention). A running total ("six times now", "so far") replaces
+# earlier mentions of the same thing; a recap cue ("recently", "like I said") marks a restatement
+# that collapses into a matching event at aggregate time.
+_RUNNING_TOTAL = re.compile(
+    r"\b(?:so far|already|to date|in total|altogether|total of|up to now|until now|till now)\b"
+    r"|\b(?:times?|hours?|minutes?|days?|weeks?|twice|once)\s+now\b", re.IGNORECASE)
+_RECAP = re.compile(
+    r"\b(?:recently|the other day|as I (?:mentioned|said)|like I (?:said|mentioned)|I (?:told you|mentioned)"
+    r"|as mentioned|remember)\b", re.IGNORECASE)
 _ABSTAIN_SENTENCE = re.compile(
     r"^\s*(?:if|should|would|could|can|do|does|did|is|are|am|will|have|has)\b", re.IGNORECASE)
 _MODAL = re.compile(
@@ -79,6 +95,8 @@ week weeks day days hour hours minute minutes min mins hr hrs month months year 
 usd dollars dollar bucks once twice thrice x around roughly nearly almost
 new last first next other another one more most much many lot lots
 later earlier afterwards finally eventually again
+remember think know guess believe like actually basically honestly pretty costed totaling totalling
+totaled totalled exact exactly
 """.split())
 
 _MONEY_RE = re.compile(
@@ -95,6 +113,14 @@ _RATE_AFTER = re.compile(r"^\s*(?:a|an|per|every|each)\s+(?:day|week|month|year|
                          re.IGNORECASE)
 _RELATIVE_AFTER = re.compile(r"^\s*(?:ago|later|earlier|before|after|from now|old)\b", re.IGNORECASE)
 _EVERY_BEFORE = re.compile(r"\b(?:every|each|per)\s*$", re.IGNORECASE)
+_HALF_AFTER_N = re.compile(rf"\b(?P<n>{_NUM})\s+and\s+a\s+half\s+(?P<u>hours?|days?|weeks?|minutes?)\b",
+                           re.IGNORECASE)
+_ONE_AND_HALF = re.compile(r"\b(?:a|an|one)\s+(?P<u>hour|day|week|minute)\s+and\s+a\s+half\b", re.IGNORECASE)
+_HALF_AN = re.compile(r"\bhalf\s+an?\s+(?P<u>hour|day)\b", re.IGNORECASE)
+_QTY_BEFORE_PRICE = re.compile(
+    rf"\b(?:sold|bought|purchased|ordered|got)\s+(?P<n>\d+|{'|'.join(WORD_NUMBERS)})\b", re.IGNORECASE)
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_LAST_WEEKDAY = re.compile(r"\blast\s+(?P<wd>" + "|".join(_WEEKDAYS) + r")\b", re.IGNORECASE)
 _UNIT_PRICE_AFTER = re.compile(
     r"^\s*(?:each|apiece|a piece|per\b|an?\s+(?:hour|night|person|piece|ticket|head|pop|unit))\b", re.IGNORECASE)
 
@@ -156,11 +182,15 @@ def _clauses(sentence: str) -> list[tuple[int, int]]:
     return bounds
 
 
-def _item_for(sentence: str, start: int, end: int) -> str:
-    """Item = content words of the clause holding the number (borrow a neighbour clause if empty)."""
+def _item_for(sentence: str, start: int, end: int, prev: str = "") -> str:
+    """Item = content words of the clause holding the number.
+
+    If that clause has none, borrow the nearest earlier clause, then the next clause, then the
+    previous sentence ("Could I claim the car cover? I remember it cost me $120.").
+    """
     clauses = _clauses(sentence)
     idx = next((i for i, (a, b) in enumerate(clauses) if a <= start <= b), len(clauses) - 1)
-    for j in (idx, idx - 1, idx - 2, idx + 1):
+    for j in (idx, *range(idx - 1, -1, -1), idx + 1):
         if not 0 <= j < len(clauses):
             continue
         a, b = clauses[j]
@@ -174,17 +204,29 @@ def _item_for(sentence: str, start: int, end: int) -> str:
             tokens = _content_tokens(sentence[a:b])[-MAX_ITEM_TOKENS:]
         if tokens:
             return " ".join(tokens)
-    return ""
+    tokens = _content_tokens(prev)[-MAX_ITEM_TOKENS:]
+    return " ".join(tokens)
 
 
 def _sentence_abstains(sentence: str, start: int) -> bool:
     stripped = sentence.strip()
-    if stripped.endswith("?"):
-        return True
-    if _ABSTAIN_SENTENCE.match(stripped):
-        return True
     clause_head = re.split(r"[,;:]", sentence[:start])[-1]
-    return bool(_MODAL.search(clause_head) or _NEGATION.search(clause_head))
+    if _MODAL.search(clause_head) or _NEGATION.search(clause_head):
+        return True
+    if stripped.endswith("?") or _ABSTAIN_SENTENCE.match(stripped):
+        own = _CLAUSE_HEAD_SPLIT.split(sentence[:start])[-1]
+        return not (_FIRST_PERSON_PAST.search(own) and len(_CLAUSE_HEAD_SPLIT.split(sentence[:start])) > 1)
+    return False
+
+
+def _mention(sentence: str, start: int, end: int) -> str:
+    clauses = _clauses(sentence)
+    a, b = next(((x, y) for x, y in clauses if x <= start <= y), (0, len(sentence)))
+    if _RUNNING_TOTAL.search(sentence[a:max(b, end)]):
+        return "running_total"
+    if _RECAP.search(sentence):
+        return "recap"
+    return "event"
 
 
 def _resolve_date(sentence: str, anchor: Optional[datetime]) -> Optional[date]:
@@ -217,6 +259,10 @@ def _resolve_date(sentence: str, anchor: Optional[datetime]) -> Optional[date]:
             return base - timedelta(days=days)
     if _YESTERDAY.search(sentence):
         return base - timedelta(days=1)
+    m = _LAST_WEEKDAY.search(sentence)
+    if m:
+        back = (base.weekday() - _WEEKDAYS.index(m["wd"].lower())) % 7 or 7
+        return base - timedelta(days=back)
     if _TODAY.search(sentence):
         return base
     return None
@@ -256,8 +302,9 @@ def parse_state_measure(verb: str, surface: str) -> tuple[Optional[Decimal], Opt
     return None, None, None
 
 
-def _event(sentence: str, s_off: int, start: int, end: int, anchor, **measure) -> Optional[dict]:
-    item = _item_for(sentence, start, end)
+def _event(sentence: str, s_off: int, start: int, end: int, anchor, prev: str = "",
+           **measure) -> Optional[dict]:
+    item = _item_for(sentence, start, end, prev)
     if not item:
         return None
     summary = _slice(sentence, start, end)
@@ -272,6 +319,7 @@ def _event(sentence: str, s_off: int, start: int, end: int, anchor, **measure) -
         "summary": summary,
         "slice_hash": _hash(summary),
         "slice_start": s_off + start,
+        "mention": _mention(sentence, start, end),
     }
     row.update(measure)
     return row
@@ -317,7 +365,7 @@ def _blocked(sentence: str, a: int, *, hedge: bool = True) -> bool:
     return _sentence_abstains(sentence, a)
 
 
-def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) -> list[dict]:
+def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor, prev: str = "") -> list[dict]:
     out: list[dict] = []
 
     def keep(ev: Optional[dict], a: int, b: int) -> None:
@@ -325,19 +373,30 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) 
             out.append(ev)
             taken.append((a, b))
 
+    def event(a: int, b: int, **measure) -> Optional[dict]:
+        return _event(sentence, s_off, a, b, anchor, prev, **measure)
+
     for m in _MONEY_RE.finditer(sentence):
         a, b = m.start(), m.end()
         if not _free(taken, a, b) or _blocked(sentence, a):
             continue
-        if _RATE_AFTER.match(sentence[b:]) or _UNIT_PRICE_AFTER.match(sentence[b:]):
-            continue  # "$12 each", "$20 a night" are prices per unit, not one spend
+        if _RATE_AFTER.match(sentence[b:]):
+            continue  # "$20 a night" is a rate, not one spend
         num = m["num"] or m["num2"] or m["num3"]
         amount = _to_decimal(num + (m["cents"] or m["cents2"] or m["cents3"] or ""))
         if amount is None:
             continue
+        if _UNIT_PRICE_AFTER.match(sentence[b:]):
+            # "$7.5 each" is a unit price: one total only when the clause states the quantity
+            # ("sold 20 plants ... for $7.5 each" -> $150); otherwise abstain.
+            qty = [q for q in _QTY_BEFORE_PRICE.finditer(sentence[:a])]
+            n = _to_decimal(qty[-1]["n"]) if qty else None
+            if n is None or n <= 0 or n != n.to_integral_value():
+                continue
+            amount = amount * n
         if m["neg"]:
             amount = -amount
-        keep(_event(sentence, s_off, a, b, anchor, amount=amount, unit="usd", currency="USD"), a, b)
+        keep(event(a, b, amount=amount, unit="usd", currency="USD"), a, b)
 
     for m in _COUNT_RE.finditer(sentence):
         a, b = m.start(), m.end()
@@ -346,7 +405,7 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) 
         n = _to_decimal(m["n"])
         if n is None or n != n.to_integral_value() or n <= 0:
             continue
-        keep(_event(sentence, s_off, a, b, anchor, count_value=n, unit="count"), a, b)
+        keep(event(a, b, count_value=n, unit="count"), a, b)
 
     for m in _ONCE_RE.finditer(sentence):
         a, b = m.start(), m.end()
@@ -361,8 +420,24 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) 
             continue
         if re.match(r"^\s*(?:I|we|you|he|she|they|it|the|my|our)\b", after, re.IGNORECASE):
             continue  # "... once I finish" is a conjunction too
-        keep(_event(sentence, s_off, a, b, anchor,
-                    count_value=Decimal(ONCE_WORDS[m["w"].lower()]), unit="count"), a, b)
+        keep(event(a, b, count_value=Decimal(ONCE_WORDS[m["w"].lower()]), unit="count"), a, b)
+
+    half_forms = (
+        (_HALF_AFTER_N, lambda m: ((_to_decimal(m["n"]) or Decimal(0)) + Decimal("0.5"), UNIT_OF[m["u"].lower()])),
+        (_ONE_AND_HALF, lambda m: (Decimal("1.5"), UNIT_OF[m["u"].lower()])),
+        (_HALF_AN, lambda m: ((Decimal(30), "minute") if m["u"].lower() == "hour" else (Decimal("0.5"), "day"))),
+    )
+    for rx, measure in half_forms:
+        for m in rx.finditer(sentence):
+            a, b = m.start(), m.end()
+            if not _free(taken, a, b) or _blocked(sentence, a):
+                continue
+            if _RELATIVE_AFTER.match(sentence[b:]) or _RATE_AFTER.match(sentence[b:]):
+                continue
+            value, unit = measure(m)
+            if value <= Decimal("0.5") and rx is _HALF_AFTER_N:
+                continue
+            keep(event(a, b, amount=value, unit=unit), a, b)
 
     for m in _DURATION_RE.finditer(sentence):
         a, b = m.start(), m.end()
@@ -375,7 +450,7 @@ def _events_in(sentence: str, s_off: int, taken: list[tuple[int, int]], anchor) 
         n = _to_decimal(m["n"])
         if n is None or n <= 0:
             continue
-        keep(_event(sentence, s_off, a, b, anchor, amount=n, unit=UNIT_OF[m["u"].lower()]), a, b)
+        keep(event(a, b, amount=n, unit=UNIT_OF[m["u"].lower()]), a, b)
     return out
 
 
@@ -385,10 +460,12 @@ def extract_quantities(text: str, *, anchor: Optional[datetime] = None) -> list[
     'anchor' is conversations.ts of the span; relative dates resolve only with it.
     """
     out: list[dict] = []
+    prev = ""
     for s_off, sentence in _sentences(text or ""):
         taken: list[tuple[int, int]] = []
         out.extend(_states_in(sentence, s_off, taken))
-        out.extend(_events_in(sentence, s_off, taken, anchor))
+        out.extend(_events_in(sentence, s_off, taken, anchor, prev))
+        prev = sentence
     out.sort(key=lambda r: (r["slice_start"], r["kind"]))
     return out
 
@@ -434,6 +511,7 @@ class AggregateQuery:
     target_unit: Optional[str] = None  # hour | minute | day | week
     items: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
     item: str = ""  # the question's item words, for the rendered line
+    item_phrases: tuple[str, ...] = ()  # date_diff: the two event phrases, embedded to find their turns
 
 
 @dataclass(frozen=True)
@@ -464,6 +542,13 @@ def _q_tokens(text: str) -> list[str]:
             and len(t) > 1]
 
 
+def _event_phrase(part: str) -> str:
+    """'the day I repotted the fern' -> 'I repotted the fern' (bounded; embedded, never stored)."""
+    p = re.sub(r"^\s*(?:the\s+(?:day|time|date|week|night|morning|evening)\s+(?:when\s+|that\s+)?)", "",
+               part.strip(), flags=re.IGNORECASE)
+    return p.strip(" ?.!,'\"")[:200]
+
+
 def classify_aggregate(question: str) -> AggregateQuery:
     """Keyword router, not a model. Unknown shapes are 'lookup' (today's vector path)."""
     q = (question or "").strip()
@@ -483,7 +568,8 @@ def classify_aggregate(question: str) -> AggregateQuery:
         items = tuple(token_variants(_q_tokens(part)) for part in (m["a"], m["b"]))
         if not all(items):
             return AggregateQuery("lookup")
-        return AggregateQuery("date_diff", tokens, "date", target or "day", items, item)
+        phrases = tuple(_event_phrase(part) for part in (m["a"], m["b"]))
+        return AggregateQuery("date_diff", tokens, "date", target or "day", items, item, phrases)
     if _NOT_AGGREGATE_Q.search(q):
         return AggregateQuery("lookup")
     if _LATEST_RE.search(q) and _LATEST_OPENER.search(q):
@@ -501,6 +587,77 @@ def classify_aggregate(question: str) -> AggregateQuery:
     if _MONEY_Q.search(q) and _MONEY_SUM_Q.search(q):
         return AggregateQuery("sum", tokens, "money", item=item)
     return AggregateQuery("lookup")
+
+
+# --- aggregate-time restatement rules (Sprint 4 follow-up) -------------------
+
+def _measure(row: dict) -> Optional[Decimal]:
+    return row.get("count_value") if row.get("unit") == "count" else row.get("amount")
+
+
+def _same_item(a: str, b: str) -> bool:
+    ta, tb = set((a or "").split()), set((b or "").split())
+    if not ta or not tb:
+        return False
+    return len(ta & tb) / min(len(ta), len(tb)) >= 0.5
+
+
+def collapse_restatements(rows: list[dict]) -> list[dict]:
+    """The rows that are separate events, from the rows one aggregate matched. Pure.
+
+    1. Running totals ("six times now", "so far", "a total of"): the latest running total of a
+       unit replaces every earlier row of that unit; later plain events still add to it.
+    2. Restatements: a row with the same unit, the same value and the same item (half of the
+       smaller item's tokens shared) as a kept row is the same event when either row carries a
+       recap cue ("recently", "like I said") or both carry the same explicit event_date.
+    Two plain mentions with no date ("I spent $15 on coffee." twice) stay two events.
+    """
+    ordered = sorted(rows, key=lambda r: (r.get("event_time") or datetime.min, r.get("span_id") or 0))
+    latest_total: dict[Optional[str], dict] = {}
+    for r in ordered:
+        if r.get("mention") == "running_total":
+            latest_total[r.get("unit")] = r
+    survivors = []
+    for r in ordered:
+        total = latest_total.get(r.get("unit"))
+        if total is not None and r is not total:
+            if r.get("mention") == "running_total" or (r.get("event_time") or datetime.min) <= (
+                    total.get("event_time") or datetime.min):
+                continue
+        survivors.append(r)
+    kept: list[dict] = []
+    # Per (unit, value) bucket: every kept row, kept recaps, and kept rows by explicit date. A plain
+    # undated row can only restate a kept recap, so it is checked against recaps only.
+    buckets: dict[tuple, tuple[list[dict], list[dict], dict]] = {}
+    for r in survivors:
+        rows_b, recaps_b, by_date_b = buckets.setdefault((r.get("unit"), _measure(r)), ([], [], {}))
+        if r.get("mention") == "recap":
+            pool = rows_b
+        else:
+            pool = recaps_b + by_date_b.get(r.get("event_date"), []) if r.get("event_date") else recaps_b
+        item = r.get("item_canon", "")
+        if any(_same_item(k.get("item_canon", ""), item) for k in pool):
+            continue
+        kept.append(r)
+        rows_b.append(r)
+        if r.get("mention") == "recap":
+            recaps_b.append(r)
+        if r.get("event_date") is not None:
+            by_date_b.setdefault(r.get("event_date"), []).append(r)
+    return kept
+
+
+def event_date_from_turn(text: str, item_tokens, *, anchor: datetime) -> date:
+    """The date one turn gives for an event: a date phrase in the sentence that names the event
+    ("on February 26th", "yesterday", "3 days ago", "last Tuesday"), else the turn's own date."""
+    wanted = set(item_tokens or ())
+    best, best_score = "", 0
+    for _off, sentence in _sentences(text or ""):
+        score = len(wanted & set(_content_tokens(sentence)))
+        if score > best_score:
+            best, best_score = sentence, score
+    resolved = _resolve_date(best, anchor) if best else None
+    return resolved or anchor.date()
 
 
 # --- renderer ---------------------------------------------------------------

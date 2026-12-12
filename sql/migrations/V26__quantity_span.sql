@@ -13,6 +13,9 @@
 --    bare count (amount, currency, event_date all NULL) inserts nothing.
 --    slice_start keeps two identical mentions in one turn distinct while a
 --    retry (same offsets) stays idempotent.
+--    mention is the rules' aspect of the mention: 'running_total' ("six times now") replaces
+--    earlier rows of its unit at aggregate time; 'recap' ("recently", "like I said") collapses
+--    into a matching event. Rows are never deleted for this; the aggregate decides.
 -- 3. claims gets nullable typed measure columns (amount, unit, currency): a
 --    typed copy of the literal for state quantities, never part of a key.
 -- 4. Two functional verbs for state quantities. The subject is the attribute
@@ -42,6 +45,7 @@ CREATE TABLE IF NOT EXISTS quantity_span (
     extractor TEXT NOT NULL,
     extractor_version TEXT NOT NULL,
     event_time TIMESTAMPTZ NOT NULL,
+    mention TEXT NOT NULL DEFAULT 'event' CHECK (mention IN ('event', 'recap', 'running_total')),
     state TEXT NOT NULL DEFAULT 'live' CHECK (state IN ('live', 'withdrawn')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (owner, id),

@@ -15,9 +15,9 @@ from hermes_memory.quantities import (
     QUANTITY_EXTRACTOR,
     AggregateResult,
     classify_aggregate,
-    extract_quantities,
     collapse_restatements,
     event_date_from_turn,
+    extract_quantities,
     format_aggregate_line,
     parse_state_measure,
 )

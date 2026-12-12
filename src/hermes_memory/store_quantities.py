@@ -10,6 +10,7 @@ fields, a bounded redacted summary, and the SHA-256 of that summary.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional, Sequence
@@ -19,19 +20,57 @@ from .quantities import (
     QUANTITY_EXTRACTOR,
     AggregateQuery,
     AggregateResult,
+    collapse_restatements,
+    event_date_from_turn,
 )
+from .reception import normalize_surface
 from .store_claims import RULES_EXTRACTOR, record_rule_claims_on_conn, span_info
 from .versions import QUANTITY_RULES_VERSION, RULES_VERSION
 
 _INSERT_EVENT = """
 INSERT INTO quantity_span (owner, span_id, session_id, slice_start, item_canon, count_value, amount,
                            unit, currency, event_date, summary, slice_hash, extractor,
-                           extractor_version, event_time)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                           extractor_version, event_time, mention)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT DO NOTHING
 RETURNING id
 """
 _ITEM_MATCH = "string_to_array(item_canon, ' ') && $2::text[]"
+# Candidate rows: the item shares a token, or the stored summary does (scored again in Python:
+# one item token, or two distinct summary tokens). Bounded per owner.
+_CANDIDATES = (
+    "SELECT span_id, item_canon, summary, count_value, amount, unit, mention, event_date, event_time, "
+    "string_to_array(item_canon, ' ') && $2::text[] AS item_hit "
+    "FROM quantity_span WHERE owner = $1 AND state = 'live' AND {unit_sql} "
+    "AND (string_to_array(item_canon, ' ') && $2::text[] "
+    "OR regexp_split_to_array(lower(summary), '[^a-z0-9]+') && $2::text[]) "
+    "ORDER BY event_time, id")
+_UNIT_SQL = {
+    "count": "count_value IS NOT NULL",
+    "money": "unit = 'usd' AND currency = 'USD' AND amount IS NOT NULL",
+    "duration": "unit IN ('minute', 'hour', 'day', 'week') AND amount IS NOT NULL",
+}
+_TURN_K = 12
+
+
+def _stem(tok: str) -> str:
+    return tok[:-1] if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss") else tok
+
+
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _matches(row, tokens: set[str]) -> bool:
+    if row["item_hit"]:
+        return True
+    summary = set(_WORD.findall((row["summary"] or "").lower()))
+    return len({_stem(t) for t in summary & tokens}) >= 2
+
+
+async def _matched_rows(conn, owner: str, tokens: list[str], unit_class: str) -> list[dict]:
+    rows = await conn.fetch(_CANDIDATES.format(unit_sql=_UNIT_SQL[unit_class]), owner, tokens)
+    wanted = set(tokens)
+    return collapse_restatements([dict(r) for r in rows if _matches(r, wanted)])
 
 
 async def write_quantities_on_conn(conn, span_id: int, rows: Sequence[dict], *,
@@ -63,7 +102,8 @@ async def write_quantities_on_conn(conn, span_id: int, rows: Sequence[dict], *,
         new_id = await conn.fetchval(
             _INSERT_EVENT, info.owner, int(span_id), info.session_id, base + int(r["slice_start"]),
             r["item_canon"], r.get("count_value"), r.get("amount"), r.get("unit"), r.get("currency"),
-            r.get("event_date"), r["summary"], r["slice_hash"], extractor, version, info.ts)
+            r.get("event_date"), r["summary"], r["slice_hash"], extractor, version, info.ts,
+            r.get("mention") or "event")
         if new_id is not None:
             out["added"] += 1
     states = [{"subject": r["subject"], "verb": r["verb"], "object": r["object"], "polarity": "positive"}
@@ -96,6 +136,11 @@ class StoreQuantitiesMixin:
         async with self.pool.acquire() as conn:
             return await aggregate_quantities_on_conn(conn, owner, query)
 
+    async def date_diff_from_turns(self, owner: str, query: AggregateQuery,
+                                   vec_literals: Sequence[str]) -> AggregateResult:
+        async with self.pool.acquire() as conn:
+            return await date_diff_from_turns_on_conn(conn, owner, query, vec_literals)
+
 
 async def aggregate_quantities_on_conn(conn, owner: str, query: AggregateQuery) -> AggregateResult:
     """One owner-scoped aggregate over live rows. A miss is an empty result, never a zero."""
@@ -104,38 +149,28 @@ async def aggregate_quantities_on_conn(conn, owner: str, query: AggregateQuery) 
     if route == "count":
         if not tokens:
             return _empty(query, "count")
-        row = await conn.fetchrow(
-            f"SELECT SUM(count_value) AS v, count(*) AS n, array_agg(span_id ORDER BY span_id) AS spans "
-            f"FROM quantity_span WHERE owner = $1 AND state = 'live' AND count_value IS NOT NULL "
-            f"AND {_ITEM_MATCH}", owner, tokens)
-        return _result(query, row, "count")
+        kept = await _matched_rows(conn, owner, tokens, "count")
+        return _sum_result(query, kept, "count", lambda r: r["count_value"])
     if route == "sum" and query.unit_class == "money":
         if not tokens:
             return _empty(query, "usd")
-        row = await conn.fetchrow(
-            f"SELECT SUM(amount) AS v, count(*) AS n, array_agg(span_id ORDER BY span_id) AS spans "
-            f"FROM quantity_span WHERE owner = $1 AND state = 'live' AND unit = 'usd' AND currency = 'USD' "
-            f"AND amount IS NOT NULL AND {_ITEM_MATCH}", owner, tokens)
-        return _result(query, row, "usd")
+        kept = await _matched_rows(conn, owner, tokens, "money")
+        return _sum_result(query, kept, "usd", lambda r: r["amount"])
     if route == "sum" and query.unit_class == "duration":
         target = query.target_unit or "hour"
         if not tokens:
             return _empty(query, target)
-        row = await conn.fetchrow(
-            f"SELECT SUM(amount * CASE unit WHEN 'minute' THEN 1 WHEN 'hour' THEN 60 WHEN 'day' THEN 1440 "
-            f"WHEN 'week' THEN 10080 END) AS v, count(*) AS n, array_agg(span_id ORDER BY span_id) AS spans, "
-            f"max(CASE unit WHEN 'minute' THEN 1 WHEN 'hour' THEN 60 WHEN 'day' THEN 1440 "
-            f"WHEN 'week' THEN 10080 END) AS largest "
-            f"FROM quantity_span WHERE owner = $1 AND state = 'live' "
-            f"AND unit IN ('minute', 'hour', 'day', 'week') AND amount IS NOT NULL AND {_ITEM_MATCH}",
-            owner, tokens)
-        if query.target_unit is None and row is not None and row["largest"] is not None:
+        kept = await _matched_rows(conn, owner, tokens, "duration")
+        if not kept:
+            return _empty(query, target)
+        if query.target_unit is None:
             # "how long ... in total" names no unit: report in the largest unit the rows used.
-            target = next(u for u, per in MINUTES_PER.items() if per == row["largest"])
-        res = _result(query, row, target)
-        if res.value is None:
-            return res
-        return AggregateResult(route, query.item, res.value / MINUTES_PER[target], target, res.rows, res.span_ids)
+            target = max((r["unit"] for r in kept), key=lambda u: MINUTES_PER[u])
+        minutes = _sum_result(query, kept, target, lambda r: r["amount"] * MINUTES_PER[r["unit"]])
+        if minutes.value is None:
+            return minutes
+        return AggregateResult(route, query.item, minutes.value / MINUTES_PER[target], target, minutes.rows,
+                               minutes.span_ids)
     if route == "date_diff":
         target = query.target_unit or "day"
         if len(query.items) != 2 or not all(query.items):
@@ -170,6 +205,51 @@ async def aggregate_quantities_on_conn(conn, owner: str, query: AggregateQuery) 
             return _empty(query, None)
         return AggregateResult(route, query.item, r["amount"], r["unit"], 1, (int(r["span_id"]),))
     return _empty(query, None)
+
+
+def _sum_result(query: AggregateQuery, kept: list[dict], unit: str, value_of) -> AggregateResult:
+    if not kept:
+        return _empty(query, unit)
+    total = sum((Decimal(value_of(r)) for r in kept), Decimal(0))
+    spans = tuple(dict.fromkeys(int(r["span_id"]) for r in kept))
+    return AggregateResult(query.route, query.item, total, unit, len(kept), spans)
+
+
+async def date_diff_from_turns_on_conn(conn, owner: str, query: AggregateQuery,
+                                       vec_literals: Sequence[str]) -> AggregateResult:
+    """date_diff from the two named events' own turns (spec 3.4), not only turns with a number.
+
+    For each event phrase: owner-scoped ANN over that owner's user turns (top 12), then the
+    candidate that shares the most event tokens (at least one; ties keep the nearer turn). Its
+    date is a date phrase in the sentence naming the event, else the turn's timestamp. Turn
+    text is read in memory only; nothing is stored or logged.
+    """
+    target = query.target_unit or "day"
+    if len(query.items) != 2 or len(vec_literals) != 2:
+        return _empty(query, target)
+    found: list[tuple[int, date]] = []
+    async with conn.transaction():
+        await conn.execute("SET LOCAL hnsw.ef_search = 100")
+        await conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+        for tokens, vec in zip(query.items, vec_literals):
+            rows = await conn.fetch(
+                "SELECT id, content, ts FROM conversations WHERE agent_identity = $1 AND role = 'user' "
+                "AND embedding IS NOT NULL ORDER BY embedding <=> $2::vector LIMIT $3", owner, vec, _TURN_K)
+            wanted = set(tokens)
+            best, best_score = None, 0
+            for r in rows:
+                score = len({_stem(t) for t in wanted & set(normalize_surface(r["content"] or "").split())})
+                if score > best_score:
+                    best, best_score = r, score
+            if best is None:
+                return _empty(query, target)
+            ts = best["ts"]
+            anchor = ts if isinstance(ts, datetime) else datetime.now(timezone.utc)
+            found.append((int(best["id"]), event_date_from_turn(best["content"] or "", tokens, anchor=anchor)))
+    (s1, d1), (s2, d2) = found
+    days = Decimal(abs((d2 - d1).days))
+    value = days / Decimal(7) if target == "week" else days
+    return AggregateResult(query.route, query.item, value, "week" if target == "week" else "day", 2, (s1, s2))
 
 
 def _result(query: AggregateQuery, row, unit: str) -> AggregateResult:

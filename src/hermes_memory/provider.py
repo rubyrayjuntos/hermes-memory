@@ -1657,9 +1657,18 @@ class HybridAgeMemoryProvider(MemoryProvider):
         fetch = getattr(self.store, "aggregate_quantities", None)
         if not callable(fetch):
             return ""
+        by_turns = getattr(self.store, "date_diff_from_turns", None)
+        embedder = getattr(self, "embedder", None)
         try:
             async with asyncio.timeout_at(deadline):
-                result = await fetch(self._agent_identity, aq)
+                result = None
+                if aq.route == "date_diff" and len(aq.item_phrases) == 2 and callable(by_turns) and embedder:
+                    # The two named events' own turns, found by embedding each event phrase.
+                    vecs = await embedder.embed_texts(list(aq.item_phrases), as_query=True)
+                    if vecs and len(vecs) == 2 and all(vecs):
+                        result = await by_turns(self._agent_identity, aq, [vec_to_literal(v) for v in vecs])
+                if result is None:
+                    result = await fetch(self._agent_identity, aq)
         except TimeoutError:
             logger.warning("quantity aggregate timed out; excerpts only")
             return ""
