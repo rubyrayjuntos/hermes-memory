@@ -73,6 +73,9 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No checkout has run yet, so there is no .git for gh to infer the
+          # repo from; without this gh exits 1 ("not a git repository").
+          GH_REPO: ${{ github.repository }}
 
       - name: Checkout repository
         if: ${{ steps.pr.outputs.number != '' }}
