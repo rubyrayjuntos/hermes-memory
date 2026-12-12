@@ -125,11 +125,22 @@ def run(phase: str, limit: int | None) -> None:
                 finally:
                     agg_ms.append((time.perf_counter() - t) * 1000)
             store.aggregate_quantities = timed
+        real_dd = getattr(store, "date_diff_from_turns", None)
+        if real_dd is not None and phase == "on":
+            async def timed_dd(o, aq, vecs, _real=real_dd):
+                t = time.perf_counter()
+                try:
+                    return await _real(o, aq, vecs)
+                finally:
+                    agg_ms.append((time.perf_counter() - t) * 1000)
+            store.date_diff_from_turns = timed_dd
         t0 = time.monotonic()
         injected = provider.prefetch(q["question"], session_id=f"{owner}:gen:q") or ""
         latency = time.monotonic() - t0
         if real is not None and phase == "on":
             store.aggregate_quantities = real
+        if real_dd is not None and phase == "on":
+            store.date_diff_from_turns = real_dd
         turn_ids = [int(m) for m in SPAN_ID_RE.findall(injected)]
         sessions_hit, turns_hit = set(), set()
         if turn_ids:
@@ -190,8 +201,25 @@ def completeness(rows: list[dict]) -> dict:
     }
 
 
+def previous_run_summary(prev: dict) -> dict:
+    """Counts only from an earlier exit JSON, so a rerun shows before and after side by side."""
+    routes = {b: {k: e.get(k) for k in ("routed", "aggregate_nonempty", "sql_exact_match")}
+              for b, e in (prev.get("aggregate_routes") or {}).items()}
+    bf = prev.get("backfill") or {}
+    return {
+        "git_sha": prev.get("git_sha"),
+        "backfill": {k: bf.get(k) for k in ("event_rows_added", "quantity_span_live_rows", "rows_by_kind_unit",
+                                            "state_claims_written", "state_claims_current",
+                                            "turns_with_quantities")},
+        "aggregate_routes": routes,
+        "questions_with_changed_injection":
+            (prev.get("judged_accuracy_flag_on") or {}).get("questions_with_changed_injection"),
+    }
+
+
 def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace: Path,
-              answer_cost_usd: float, judge_cost_usd: float, git_sha: str) -> dict:
+              answer_cost_usd: float, judge_cost_usd: float, git_sha: str,
+              previous_json: Path | None = None, extra_json: Path | None = None) -> dict:
     dataset = {q["question_id"]: q for q in json.load(open(lme_paths.dataset_path()))}
     phases = {p: _load_jsonl(_trace_path(p)) for p in PHASES}
     ref = _load_jsonl(ref_trace)
@@ -218,6 +246,10 @@ def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace
     }
     if backfill_json and backfill_json.is_file():
         report["backfill"] = json.loads(backfill_json.read_text())
+    if previous_json and previous_json.is_file():
+        report["previous_run"] = previous_run_summary(json.loads(previous_json.read_text()))
+    if extra_json and extra_json.is_file():
+        report.update(json.loads(extra_json.read_text()))  # counts-only sections written by other steps
     for p in PHASES:
         rows = [phases[p][q] for q in qids if q in phases[p]]
         entry = {"questions": len(rows), "retrieval_completeness": completeness(rows),
@@ -288,6 +320,13 @@ def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace
     report["aggregate_statement_ms"] = {"calls": sum(1 for v in agg_ms if v is not None),
                                         "p50": _pct(agg_ms, 0.5), "p95": _pct(agg_ms, 0.95),
                                         "gate_p95_ms": 40}
+    by_route: dict = {}
+    for q in qids:
+        v = phases["on"][q].get("aggregate_ms")
+        if v is not None:
+            by_route.setdefault(phases["on"][q]["route_bucket"], []).append(v)
+    report["aggregate_statement_ms_by_route"] = {
+        b: {"calls": len(v), "p50": _pct(v, 0.5), "p95": _pct(v, 0.95)} for b, v in sorted(by_route.items())}
     changed = [q for q in qids if phases["off_post"].get(q, {}).get("injected_sha256")
                != phases["on"][q]["injected_sha256"]]
     n_all = len(qids)
@@ -299,6 +338,10 @@ def summarize(out: Path, backfill_json: Path | None, judge_file: Path, ref_trace
         "cost_basis": ("Sprint 3 baseline arm answer_cost_usd + judge_cost_usd over 500 questions, "
                        "docs/evals/longmemeval/500_run/artifacts/committed/2026-12-08-sprint3-baseline-gpt4o.json"),
     }
+    if extra_json and extra_json.is_file():
+        extra = json.loads(extra_json.read_text())
+        if "judged_accuracy_flag_on" in extra:
+            report["judged_accuracy_flag_on"].update(extra["judged_accuracy_flag_on"])
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n")
     return report
@@ -318,12 +361,16 @@ def main(argv=None) -> int:
     s.add_argument("--answer-cost-usd", type=float, default=2.307908)
     s.add_argument("--judge-cost-usd", type=float, default=0.3014125)
     s.add_argument("--git-sha", default="not recorded")
+    s.add_argument("--previous-json", type=Path, default=None,
+                   help="an earlier exit JSON; its counts are embedded as previous_run")
+    s.add_argument("--extra-json", type=Path, default=None,
+                   help="counts-only JSON merged into the report (for example the judged section)")
     args = ap.parse_args(argv)
     if args.cmd == "run":
         run(args.phase, args.limit)
     else:
         summarize(args.out, args.backfill_json, args.judge_file, args.reference_trace,
-                  args.answer_cost_usd, args.judge_cost_usd, args.git_sha)
+                  args.answer_cost_usd, args.judge_cost_usd, args.git_sha, args.previous_json, args.extra_json)
     return 0
 
 

@@ -438,3 +438,11 @@ def test_quantity_aggregate_arm_turns_on_only_the_sprint4_flag():
     apply_arm(other, SWEEP_ARMS["vector_k_48"])
     assert other.quantity_aggregate is False
     assert config_record_from_cfg(cfg)["quantity_aggregate"] is True
+
+
+def test_restrict_to_qids_keeps_order_and_only_listed_ids(tmp_path):
+    from scripts.eval_sweep_arms import restrict_to_qids
+    f = tmp_path / "qids.txt"
+    f.write_text("q3\n\nq1\n# comment\nzz\n")
+    assert restrict_to_qids(["q1", "q2", "q3"], f) == ["q1", "q3"]
+    assert restrict_to_qids(["q1", "q2"], None) == ["q1", "q2"]

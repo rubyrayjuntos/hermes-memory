@@ -232,6 +232,19 @@ def install_injection_cap(tokens_module, cap: int):
     return restore
 
 
+def restrict_to_qids(remaining, qids_file):
+    """Keep only the question ids listed in qids_file (one per line; blank and # lines skipped).
+
+    Used to answer and judge only the questions whose injection an arm changed. The file holds
+    benchmark question ids only, no text.
+    """
+    if qids_file is None:
+        return list(remaining)
+    wanted = {ln.strip() for ln in Path(qids_file).read_text().splitlines()
+              if ln.strip() and not ln.strip().startswith("#")}
+    return [q for q in remaining if q in wanted]
+
+
 def apply_arm(cfg, arm: Arm):
     """Apply one arm on top of ``apply_baseline(cfg)``. Returns a restore callable."""
     tok = _tokens_module()
