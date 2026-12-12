@@ -305,3 +305,59 @@ async def test_aggregate_p95_over_a_seeded_10k_turn_owner(store, db_pool, clean_
     assert r.rows > 0
     assert p95 <= 40.0
 
+
+
+# --- Sprint 4 follow-up: restatements, running totals, turn-dated date_diff -----------------------
+
+@pytest.mark.asyncio
+async def test_restated_event_across_sessions_counts_once(store, db_pool, clean_hermes_test_db):
+    first = "I got new bike lights installed, which were $40."
+    again = "I recently got new bike lights installed, which were $40."
+    a = await _span_with(store, db_pool, "alice", 1, first)
+    b = await _span_with(store, db_pool, "alice", 2, again, session="s2")
+    c = await _span_with(store, db_pool, "alice", 3, "I bought a bike helmet for $120.", session="s3")
+    await _write(db_pool, a, first)
+    await _write(db_pool, b, again)
+    await _write(db_pool, c, "I bought a bike helmet for $120.")
+    assert len(await _live_rows(db_pool, "alice")) == 3  # rows stay; the aggregate collapses
+    r = await store.aggregate_quantities("alice", classify_aggregate("How much did I spend on my bike in total?"))
+    assert r.value == Decimal(160) and r.rows == 2
+
+
+@pytest.mark.asyncio
+async def test_running_total_counts_take_the_latest(store, db_pool, clean_hermes_test_db):
+    early = "I've made a Negroni at home 5 times now."
+    later = "I've made a Negroni at home 10 times now."
+    a = await _span_with(store, db_pool, "alice", 1, early)
+    b = await _span_with(store, db_pool, "alice", 5, later, session="s2")
+    await _write(db_pool, a, early)
+    await _write(db_pool, b, later)
+    r = await store.aggregate_quantities("alice", classify_aggregate("How many times have I made a Negroni at home?"))
+    assert r.value == Decimal(10) and r.rows == 1 and r.span_ids == (b,)
+
+
+def _vec(i: int) -> str:
+    v = [0.0] * 768
+    v[i] = 1.0
+    return "[" + ",".join(str(x) for x in v) + "]"
+
+
+@pytest.mark.asyncio
+async def test_date_diff_reads_turn_dates_when_the_turns_carry_no_number(store, db_pool, clean_hermes_test_db):
+    rows = [("s1", "2026-03-04T12:00:00+00:00", "I went to the gardening workshop at the library today.", 0),
+            ("s2", "2026-03-10T09:00:00+00:00", "I planted the tomato seedlings in the back yard today.", 1),
+            ("s3", "2026-03-12T09:00:00+00:00", "Unrelated chat about a movie I liked.", 2)]
+    ids = []
+    for session, ts, text, dim in rows:
+        sid = int(await store.insert_turn(session, "alice", "user", text, None, ts=ts))
+        async with db_pool.acquire() as conn:
+            await conn.execute("UPDATE conversations SET embedding = $2::vector WHERE id = $1", sid, _vec(dim))
+        ids.append(sid)
+    q = classify_aggregate(
+        "How many days passed between the day I attended the gardening workshop and the day I planted the tomato seedlings?")
+    r = await store.date_diff_from_turns("alice", q, [_vec(0), _vec(1)])
+    assert r.route == "date_diff" and r.value == Decimal(6) and r.unit == "day"
+    assert r.span_ids == (ids[0], ids[1])
+    # Owner-scoped: another owner sees nothing.
+    other = await store.date_diff_from_turns("bob", q, [_vec(0), _vec(1)])
+    assert other.value is None and other.rows == 0

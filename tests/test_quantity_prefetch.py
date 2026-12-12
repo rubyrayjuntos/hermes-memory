@@ -34,8 +34,15 @@ class _Store:
 
 
 class _Embedder:
+    def __init__(self):
+        self.batches = []
+
     async def embed_text(self, _text, *, as_query: bool = False):
         return [1.0, 0.0]
+
+    async def embed_texts(self, texts, *, as_query: bool = False):
+        self.batches.append((list(texts), as_query))
+        return [[1.0, 0.0] for _ in texts]
 
 
 def _provider(store=None, **cfg_kwargs):
@@ -114,3 +121,25 @@ async def test_aggregate_failure_falls_back_to_plain_excerpts():
     off = await _provider(_Store())._aprefetch("How many times did I ride Space Mountain?")
     assert on == off
 
+
+
+async def test_date_diff_embeds_the_two_event_phrases_and_reads_turn_dates():
+    class _DateStore(_Store):
+        def __init__(self):
+            super().__init__()
+            self.date_calls = []
+
+        async def date_diff_from_turns(self, owner, query, vec_literals):
+            self.date_calls.append((owner, query.item_phrases, len(vec_literals)))
+            return AggregateResult(route="date_diff", item="workshop tomato", value=Decimal(6), unit="day",
+                                   rows=2, span_ids=(7, 9))
+
+    store = _DateStore()
+    provider = _provider(store, quantity_aggregate=True)
+    block = await provider._aprefetch(
+        "How many days passed between the day I attended the workshop and the day I planted tomatoes?")
+    assert store.aggregate_calls == []
+    [(owner, phrases, n)] = store.date_calls
+    assert owner == "agent-a" and n == 2 and len(phrases) == 2
+    assert provider.embedder.batches and provider.embedder.batches[0][1] is True
+    assert '<aggregate op="date_diff"' in block and 'value="6"' in block

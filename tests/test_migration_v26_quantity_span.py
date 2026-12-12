@@ -93,3 +93,9 @@ def test_every_create_is_idempotent():
     assert creates
     assert all("IF NOT EXISTS" in c for c in creates), creates
 
+
+
+def test_mention_column_is_closed():
+    code = _code()
+    assert ("mention TEXT NOT NULL DEFAULT 'event' CHECK (mention IN ('event', 'recap', 'running_total'))"
+            in code)

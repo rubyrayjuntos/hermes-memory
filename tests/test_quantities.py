@@ -16,6 +16,8 @@ from hermes_memory.quantities import (
     AggregateResult,
     classify_aggregate,
     extract_quantities,
+    collapse_restatements,
+    event_date_from_turn,
     format_aggregate_line,
     parse_state_measure,
 )
@@ -120,7 +122,6 @@ def test_relative_ago_is_not_a_duration():
 def test_soft_quantities_abstain():
     assert _events("I rode it a couple of times.") == []
     assert _events("I spent about seventy hours on it.") == []
-    assert _events("I spent around 70 hours playing Odyssey.") == []
     assert _events("The expensive one was nice.") == []
 
 
@@ -297,9 +298,9 @@ def test_router_date_diff_needs_two_named_events():
     assert classify_aggregate("How many days passed since I bought the lamp?").route == "lookup"
 
 
-def test_unit_price_with_each_abstains():
-    assert _events("I bought 6 mugs at $12 each.") == []
+def test_unit_price_with_each_abstains_without_a_quantity():
     assert _events("The tickets were $20 apiece.") == []
+    assert _events("The hotel was $90 a night.") == []
 
 
 def test_lookup_has_no_items():
@@ -339,3 +340,134 @@ def test_aggregate_line_caps_span_list():
     spans = line.split('spans="')[1].split('"')[0].split(",")
     assert len(spans) == 20
 
+
+
+# --- Sprint 4 follow-up: restatements, running totals, wider rules, turn dates ------------------
+# All sentences below are written for these tests, not benchmark text.
+
+def test_plain_statement_is_an_event_and_a_recap_cue_marks_a_restatement():
+    [plain] = _events("I got new bike lights installed, which were $40.")
+    [recap] = _events("I recently got new bike lights installed, which were $40.")
+    assert plain["mention"] == "event"
+    assert recap["mention"] == "recap"
+    [told] = _events("Like I said, the bike lights were $40.")
+    assert told["mention"] == "recap"
+
+
+@pytest.mark.parametrize("text", [
+    "I've worn my new boots four times already.",
+    "That's six times now that I've worn the boots.",
+    "I've practiced the song 10 times so far.",
+    "We've met up twice already.",
+    "I've already put in 12 hours on the sculpture.",
+])
+def test_running_total_cues(text):
+    [row] = _events(text)
+    assert row["mention"] == "running_total"
+
+
+def test_simple_past_counts_stay_events():
+    [row] = _events("I rode Space Mountain three times at Disneyland.")
+    assert row["mention"] == "event"
+
+
+def test_approximate_numerals_are_stored_as_stated_but_bounds_still_abstain():
+    [row] = _events("I spent around 70 hours playing Odyssey.")
+    assert (row["amount"], row["unit"]) == (Decimal(70), "hour")
+    [gift] = _events("I got my sister a necklace that cost about $200.")
+    assert gift["amount"] == Decimal(200)
+    assert _events("I helped raise over $1,000 at the bake sale.") == []
+    assert _events("I spent at least 5 hours on it.") == []
+    assert _events("I spent about seventy hours on it.") == []
+
+
+def test_a_question_keeps_a_number_in_a_first_person_past_clause():
+    [row] = _events("Can you suggest games like Celeste, which took me 10 hours to complete?")
+    assert (row["amount"], row["unit"]) == (Decimal(10), "hour")
+    assert _events("Can I spend $50 on a new lamp?") == []
+    assert _events("Is 3 hours enough for the museum?") == []
+
+
+@pytest.mark.parametrize("text,amount,unit", [
+    ("I watched all the main films in a week and a half.", Decimal("1.5"), "week"),
+    ("The audiobook took me two and a half weeks to finish.", Decimal("2.5"), "week"),
+    ("I jogged for half an hour on Saturday.", Decimal(30), "minute"),
+    ("The drive took me an hour and a half.", Decimal("1.5"), "hour"),
+])
+def test_half_durations(text, amount, unit):
+    [row] = _events(text)
+    assert (row["amount"], row["unit"]) == (amount, unit)
+
+
+def test_unit_price_times_a_stated_quantity_is_one_total():
+    [row] = _events("I sold 20 potted herbs at the spring market for $7.5 each.")
+    assert row["amount"] == Decimal("150.0")
+    [mugs] = _events("I bought 6 mugs at $12 each.")
+    assert mugs["amount"] == Decimal(72)
+
+
+def test_item_borrows_an_earlier_clause_when_the_number_clause_is_empty():
+    [row] = _events("The mechanic said I had to replace the chain, which I did, and it cost me $25.")
+    assert "chain" in row["item_canon"].split()
+
+
+def test_item_borrows_the_previous_sentence_for_a_pronoun_clause():
+    rows = _events("Could I claim the waterproof car cover on my insurance? I remember it cost me $120.")
+    [row] = rows
+    assert {"car", "cover"} <= set(row["item_canon"].split())
+
+
+def _row(value, *, unit="usd", item="bike lights", mention="event", event_date=None, t=1, span=None):
+    return {"amount": Decimal(value) if unit != "count" else None,
+            "count_value": Decimal(value) if unit == "count" else None,
+            "unit": unit, "item_canon": item, "mention": mention, "event_date": event_date,
+            "event_time": datetime(2026, 3, t, tzinfo=timezone.utc), "span_id": span or t}
+
+
+def test_two_plain_identical_events_both_count():
+    kept = collapse_restatements([_row(15, item="coffee", t=1), _row(15, item="coffee", t=2)])
+    assert len(kept) == 2
+
+
+def test_a_recap_of_the_same_item_and_amount_collapses_into_the_event():
+    rows = [_row(40, t=1), _row(40, mention="recap", t=2), _row(40, mention="recap", t=3)]
+    assert len(collapse_restatements(rows)) == 1
+
+
+def test_same_explicit_date_same_amount_same_item_is_one_event():
+    d = date(2026, 2, 3)
+    rows = [_row(15, item="car wash", event_date=d, t=4), _row(15, item="car wash", event_date=d, t=9)]
+    assert len(collapse_restatements(rows)) == 1
+
+
+def test_a_recap_with_a_different_amount_or_item_stays():
+    rows = [_row(40, t=1), _row(25, mention="recap", t=2), _row(40, item="helmet", mention="recap", t=3)]
+    assert len(collapse_restatements(rows)) == 3
+
+
+def test_running_totals_keep_the_latest_and_later_events_only():
+    rows = [_row(5, unit="count", item="negroni home", mention="running_total", t=1),
+            _row(2, unit="count", item="negroni home", t=2),
+            _row(10, unit="count", item="negroni home", mention="running_total", t=5),
+            _row(1, unit="count", item="negroni home", t=7)]
+    kept = collapse_restatements(rows)
+    assert sorted(int(r["count_value"]) for r in kept) == [1, 10]
+
+
+def test_date_diff_query_keeps_the_two_event_phrases():
+    q = classify_aggregate("How many days passed between the day I repotted the fern and the day I gave cuttings to my neighbor?")
+    assert q.route == "date_diff" and len(q.item_phrases) == 2
+    assert "repotted the fern" in q.item_phrases[0]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("I just harvested my first herbs from the garden kit today.", date(2026, 3, 14)),
+    ("I attended the spring festival at the temple on February 26th.", date(2026, 2, 26)),
+    ("I fixed my mountain bike yesterday.", date(2026, 3, 13)),
+    ("I planted the tomato seedlings 3 days ago.", date(2026, 3, 11)),
+    ("I went to the gardening workshop last Tuesday.", date(2026, 3, 10)),
+    ("I have been thinking about the gardening workshop.", date(2026, 3, 14)),
+])
+def test_event_date_from_turn(text, expected):
+    assert event_date_from_turn(text, ("gardening", "workshop", "herbs", "festival", "bike", "tomato"),
+                                anchor=ANCHOR) == expected
