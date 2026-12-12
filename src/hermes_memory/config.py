@@ -96,6 +96,13 @@ class HybridAgeConfig:
     # default). "session": each chat session is isolated (the earlier behavior, where a
     # new session could not recall facts from an older one).
     memory_scope: str = "shared"
+    # Sprint 4 (ROADMAP item 5): typed quantity rows + SQL aggregate in prefetch.
+    # Off by default until the exit file shows no category regression. Off:
+    # the rules publish writes no quantity rows and prefetch bytes are exactly
+    # today's. On: rules write quantity_span / amount_is / count_is rows, and
+    # count / sum / date_diff / latest questions get one <aggregate/> line
+    # carved from the existing injection cap (never added to it).
+    quantity_aggregate: bool = False
     _raw: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -350,12 +357,15 @@ def load_config(config_path: Optional[str] = None) -> HybridAgeConfig:
                 "hnsw_ef_search", "extract_timeout_s",
                 "tiered_injection", "full_span_cap", "pointer_cap",
                 "pointer_token_budget", "memory_get_max_ids",
-                "memory_search_max_k", "memory_tool_calls_per_turn"):
+                "memory_search_max_k", "memory_tool_calls_per_turn", "quantity_aggregate"):
         if raw.get(key) is not None:
             try:
                 setattr(cfg, key, type(getattr(cfg, key))(raw[key]))
             except (TypeError, ValueError):
                 pass
+
+    if isinstance(raw.get("quantity_aggregate"), str):
+        cfg.quantity_aggregate = raw["quantity_aggregate"].strip().lower() in ("1", "true", "yes", "on")
 
     if raw.get("memory_scope") is not None:
         scope = str(raw["memory_scope"]).strip().lower()
@@ -547,6 +557,14 @@ CONFIG_SCHEMA_FIELDS = [
         "secret": False,
         "required": False,
         "default": True,
+        "type": "boolean",
+    },
+    {
+        "key": "quantity_aggregate",
+        "description": "Sprint 4: rules write typed quantity rows and prefetch adds one SQL <aggregate/> line for count/sum/date-diff/latest questions, inside the existing cap. Off by default.",
+        "secret": False,
+        "required": False,
+        "default": False,
         "type": "boolean",
     },
     {

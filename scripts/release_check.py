@@ -66,6 +66,7 @@ DEFAULTS = (
     ("src/hermes_memory/config.py", r'(?m)^    retrieval_mode: str = "vector"$', "retrieval_mode vector"),
     ("src/hermes_memory/config.py", r'(?m)^    extract_mode: str = "rules_only"$', "extract_mode rules_only"),
     ("src/hermes_memory/config.py", r'(?m)^    tiered_injection: bool = True$', "tiered_injection true"),
+    ("src/hermes_memory/config.py", r'(?m)^    quantity_aggregate: bool = False$', "quantity_aggregate false"),
     (
         "desktop-plugins/graph-explorer/plugin.js",
         r"(?m)^const GRAPH_EXPLORER_EXPERIMENTAL = false$",

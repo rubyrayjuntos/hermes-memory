@@ -103,8 +103,9 @@ class FakeStore:
 def _patch_publish(monkeypatch, rules=None, model=None):
     published = {"rules": [], "model": []}
 
-    async def pub_rules(conn, embed, job_id, fence):
+    async def pub_rules(conn, embed, job_id, fence, *, quantities=False):
         published["rules"].append((job_id, fence, embed))
+        published.setdefault("quantities", []).append(quantities)
         if rules:
             await rules()
         return [1]

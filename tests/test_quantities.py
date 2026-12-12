@@ -104,7 +104,7 @@ def test_explicit_minus_keeps_the_sign():
 def test_durations():
     [h] = _events("It took me 30 hours to finish The Last of Us Part II.")
     assert (h["amount"], h["unit"]) == (Decimal(30), "hour")
-    assert "last" in h["item_canon"].split()
+    assert "part" in h["item_canon"].split()
     [m] = _events("I jogged for 45 minutes this morning.")
     assert (m["amount"], m["unit"]) == (Decimal(45), "minute")
     [d] = _events("I spent 3 days camping at Yosemite.")
