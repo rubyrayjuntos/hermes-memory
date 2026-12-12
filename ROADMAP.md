@@ -364,7 +364,7 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 ### 5. Typed quantity rows and SQL aggregate
 
-**Core. Sprint 4.** Status: **In review** (branch `feat/sprint4-typed-facts`). Evidence: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json). Flag `quantity_aggregate` defaults off. Off is byte-identical to the reference on 500/500. Retrieval completeness is unchanged (353/500 all gold sessions). After the review fixes, exact SQL matches are 19 of 65 routed questions (3 before). Judged accuracy flag on with every route injecting: 40/65 against 41/65 flag off, multi-session 16/32 against 19/32 (regression). Now `quantity_aggregate_routes` defaults to `[date_diff]`; **derived** flag-on accuracy from existing judgments (no new judged calls): **43/65** against 41/65, no category drops.
+**Core. Sprint 4.** Status: **Partial: date_diff slice in review; count/sum/latest exit open** (branch `feat/sprint4-typed-facts`). Evidence: [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json), see its top-level `scope` note. Flag `quantity_aggregate` defaults off; `quantity_aggregate_routes` defaults to `[date_diff]`. Off is byte-identical to the reference on 500/500. Retrieval completeness is unchanged (353/500 all gold sessions). **Exact SQL match at HEAD: 9/65 routed questions, date_diff only (9/16).** The 19/65 all-routes figure is in `previous_run`, not HEAD. **Derived** flag-on accuracy, from existing judgments via the 49/49 + 16/16 byte-identity checks (not a fresh judged run): 43/65 against 41/65, no category drops.
 
 **Goal.** Rules write counts, amounts, units, currency, and event dates. Prefetch answers count, sum, date-diff, and latest from SQL. No general model per turn. Flag default off until the exit file shows no category regression.
 
@@ -374,11 +374,23 @@ The fixture module is the small reference module. It is a real deliverable in th
 
 **Exit.** On the reused LongMemEval `*_eval` database, after a rules backfill of that eval database only: counting, sum, and duration accuracy beside retrieval completeness, JSON path cited. No other category drops against the finished v1.0.1 500 JSON (`not run` until that file exists). Two distinct $15 events do not collapse under `claims_current_key`.
 
+**Exit status.** date_diff: met for this slice (exact SQL 0/16 → 9/16; derived judged temporal-reasoning 12/20 → 14/20). **Counting: unmet, open** (exact SQL 1/7 with all routes; dormant). **Sum (money): unmet, open** (6/16 with all routes; dormant). **Duration: unmet, open** (1/17 with all routes; dormant). **Latest: unmet, open** (2/9 with all routes; dormant). The all-routes judged run regressed multi-session 19/32 → 16/32. All from [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json).
+
 **LOE.** 1 spec day + 2 build days (estimate). A rules backfill of rows that are already stored is not a fresh ingest. If it turns into one, the JSON rides the next tag.
 
 **ROI.** MEM-8: about 92% of multi-session misses are counting, sum, or duration, and 0 of 230 evidence turns have claims. SQL does not fix a turn the retriever never returned (items 3, 6, and 8).
 
 **Verdict.** Yes.
+
+### 5b. Sprint 4b: make sum/count/latest accurate enough to inject
+
+**Follow-up to item 5. Open.**
+
+**Goal.** Make the dormant count, sum (money), duration and latest routes accurate enough to add back to `quantity_aggregate_routes`, and cover distinct-thing counts, implicit single events, and running totals of two different things.
+
+**Current exact SQL match** (all routes, [`docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json`](docs/evals/longmemeval/500_run/artifacts/committed/2026-12-11-sprint4-quantity-exit.json), `previous_run.aggregate_routes`): count 1/7, sum_duration 1/17, sum_money 6/16, latest 2/9. Judged with all routes on: 40/65 against 41/65 flag off; multi-session 19/32 → 16/32 (`judged_accuracy_flag_on.all_routes_run`).
+
+**Bar.** With those routes on, no judged regression on any question type against the flag-off baseline, with the JSON path cited. `quantity_aggregate` stays default off until then.
 
 ### 6. Lexical arm and recency as its own RRF list
 

@@ -1,4 +1,27 @@
 {
+  "scope": {
+    "status": "partial: Sprint 4 date_diff-only slice, default off; the count/sum/duration/latest exit is open (ROADMAP item 5b)",
+    "injecting_routes_at_head": [
+      "date_diff"
+    ],
+    "exact_sql_match_at_head": {
+      "injected_routes_only": "9/65 routed questions, all date_diff (9/16); count, sum_money, sum_duration and latest do not inject at HEAD, so their top-level aggregate_routes entries read 0",
+      "source": "aggregate_routes (top level)"
+    },
+    "all_routes_exact_sql_match": {
+      "value": "19/65",
+      "where": "previous_run.aggregate_routes (commit f4c74d1, before quantity_aggregate_routes)",
+      "note": "not the HEAD behaviour"
+    },
+    "dormant_routes_all_routes_exact": {
+      "count": "1/7",
+      "sum_duration": "1/17",
+      "sum_money": "6/16",
+      "latest": "2/9",
+      "warning": "enabling them through quantity_aggregate_routes is known to regress multi-session: judged 19/32 -> 16/32 in the all-routes run (judged_accuracy_flag_on.all_routes_run)"
+    },
+    "judged_at_head": "43/65 derived from existing judgments via the 49/49 + 16/16 byte-identity checks, not a fresh judged run (judged_accuracy_flag_on)"
+  },
   "aggregate_routes": {
     "count": {
       "aggregate_nonempty": 0,
